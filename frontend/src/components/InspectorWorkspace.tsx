@@ -1,4 +1,5 @@
 import { PlanImport } from "./PlanImport";
+import { evaluateStep, measurementBlocker } from "../lib/normativeCheck";
 import { NormativeCheckPanel } from "./NormativeCheckPanel";
 import type { InspectionPlan } from "../lib/planRooms";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -824,7 +825,9 @@ export function InspectorWorkspace({
                   );
                   const allRequiredDone = missingEvidence.length === 0;
                   const hasRejectedPhoto = photoChecks.some((p) => !p.isAcceptable);
-                  const canMarkOk = allRequiredDone && !hasRejectedPhoto && !recording;
+                  const defs = protocols?.normative_checks?.[activeCtrl.step_code] ?? [];
+                  const blocker = measurementBlocker(evaluateStep(defs, normativeInputs));
+                  const canMarkOk = allRequiredDone && !hasRejectedPhoto && !recording && !blocker;
                   const okHint = recording
                     ? "Espera a que termine la grabación del golpe."
                     : hasRejectedPhoto
@@ -835,7 +838,7 @@ export function InspectorWorkspace({
                           ? "Falta tomar la foto."
                           : missingEvidence.includes("AUDIO_TAP")
                             ? "Falta grabar el golpe."
-                            : null;
+                            : blocker;
                   let proactive: {
                     kind: "warn" | "info" | "ok";
                     text: string;
@@ -850,7 +853,7 @@ export function InspectorWorkspace({
                   } else if (tapCapture?.comparison === "DIFFERENT") {
                     proactive = {
                       kind: "warn",
-                      text: "Suena hueco comparado con tu cerámica de referencia. Toma una foto del paño y, si lo confirmas, toca Tiene problema.",
+                      text: "Suena distinto de la referencia. Repite los golpes en el mismo punto. Toma una foto del paño y, si lo confirmas, toca Tiene problema.",
                       canPrepareFinding: true,
                     };
                   } else if (tapCapture?.comparison === "NO_REFERENCE") {
@@ -858,7 +861,7 @@ export function InspectorWorkspace({
                       kind: "info",
                       text: "Golpe guardado. Para comparar, graba antes una cerámica que sepas firme del mismo paño.",
                     };
-                  } else if (allRequiredDone) {
+                  } else if (canMarkOk) {
                     proactive = {
                       kind: "ok",
                       text: "Evidencia lista. Si todo se ve bien, toca Está bien.",
@@ -904,11 +907,11 @@ export function InspectorWorkspace({
                         </div>
                       )}
 
-                      {(protocols?.normative_checks?.[activeCtrl.step_code] ?? []).length > 0 && (
+                      {defs.length > 0 && (
                         <details className="norm-optional">
-                          <summary>Anotar medidas (opcional)</summary>
+                          <summary>{blocker ? "Revisar medidas pendientes" : "Revisar criterios y medidas"}</summary>
                           <NormativeCheckPanel
-                            defs={protocols?.normative_checks?.[activeCtrl.step_code] ?? []}
+                            defs={defs}
                             inputs={normativeInputs}
                             notice={protocols?.normative_exam?.notice ?? null}
                             onChange={onNormativeInputsChange}
@@ -965,9 +968,9 @@ export function InspectorWorkspace({
                                     ? `Grabando golpes (${recordingSecondsLeft ?? 5} s)...`
                                     : tapCapture
                                       ? tapCapture.comparison === "DIFFERENT"
-                                        ? "Suena hueco · grabar de nuevo"
+                                        ? "Suena distinto · grabar de nuevo"
                                         : tapCapture.comparison === "SIMILAR"
-                                          ? "Suena firme · grabar de nuevo"
+                                          ? "Suena similar · grabar de nuevo"
                                           : "Golpe guardado · grabar de nuevo"
                                       : "Grabar golpe (5 seg)"}
                                 </span>

@@ -111,6 +111,20 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
   };
 }
 
+export function measurementBlocker(results: NormativeCheckResult[]): string | null {
+  for (const rule of results) {
+    if (rule.outcome === "NO_APLICA") continue;
+    const pending = rule.measures.find(m => m.value == null || m.ok !== true);
+    if (pending) {
+      return pending.value == null
+        ? `Falta medir: ${pending.label}. Completa la medida o salta este control por ahora.`
+        : `Revisa la medida: ${pending.label}. Si hay un problema, regístralo.`;
+    }
+    if (rule.outcome === "NO_CUMPLE") return `Revisa la regla ${rule.rule_id}.`;
+  }
+  return null;
+}
+
 export function evaluateStep(defs: NormativeCheckDef[], inputs: NormativeInputs): NormativeCheckResult[] {
   return defs.map((d) => evaluateRule(d, inputs[d.rule_id]));
 }

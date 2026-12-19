@@ -19,7 +19,7 @@ import {
 import { formatEvidenceKind, formatPhotoIssues } from "./lib/labels";
 import { processAndCheckPhoto, type ClientPhotoCheck } from "./lib/photoCheck";
 import { speakSpanish, stopSpeaking } from "./lib/voice";
-import { evaluateStep, serializeInputs } from "./lib/normativeCheck";
+import { evaluateStep, measurementBlocker, serializeInputs } from "./lib/normativeCheck";
 import type {
   NormativeInputs,
   ControlInstance,
@@ -587,12 +587,9 @@ export default function App({
           ? ctrl.normative_checks ?? []
           : evaluateStep(normDefs, normativeInputs);
 
-    // Una medida en blanco no bloquea: la regla queda "Requiere revisión" para el encargado.
-    // Una medida escrita fuera de requisito o dudosa sí bloquea.
-    if (outcome === "CONFORMANT" && localNormChecks.some((r) =>
-      r.outcome === "NO_CUMPLE" || (r.outcome !== "NO_APLICA" && r.measures.some((m) => m.value !== null && m.ok !== true))
-    )) {
-      setBanner({kind: "warn", text: "Una medida que anotaste no cumple. Corrígela o toca Tiene problema."});
+    const blocker = measurementBlocker(localNormChecks);
+    if (outcome === "CONFORMANT" && blocker) {
+      setBanner({kind: "warn", text: blocker});
       return;
     }
     // No mostrar conformidad definitiva hasta el recálculo del servidor.
@@ -738,8 +735,8 @@ export default function App({
       const distance = baseline ? compareDistance(baseline.profile, res.profile) : undefined;
       const comparison = baseline ? compare(baseline.profile, res.profile) : "NO_REFERENCE";
       const message = {
-        SIMILAR: "Suena firme, igual que la cerámica de referencia. Tú decides si está bien.",
-        DIFFERENT: "Suena hueco. Repite el golpe y revisa la pieza antes de decidir.",
+        SIMILAR: "Suena similar a la referencia. Tú decides si está bien.",
+        DIFFERENT: "Suena distinto de la referencia. Repite el golpe y revisa la pieza antes de decidir.",
         NO_REFERENCE: "Golpe guardado. Para comparar, graba antes una cerámica que sepas firme."
       }[comparison];
       setTapCapture({...res, comparison, referenceId: baseline?.id, distance, message});

@@ -61,14 +61,11 @@ def test_technical_quality_never_implies_conformity(tmp_path, monkeypatch):
     assert r.json()["visual_assessment"]["source"] == "NOT_EVALUATED"
 
 
-def test_blank_measure_does_not_block_but_bad_measure_does(tmp_path, monkeypatch):
+def test_missing_bad_measurement_blocks_even_with_manual_attestation(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     url = _control(client, "DIFERENCIAL_Y_ROTULACION")
-    # Medida en blanco: el inspector puede atestiguar; la regla queda para el encargado.
     r = _submit(client, url, "op_guard_03", physical_confirmed="true")
-    assert r.json()["control"]["control_state"] == "CONFORMANT"
-    rule = next(x for x in r.json()["control"]["normative_checks"] if x["rule_id"] == "RIC-E03")
-    assert rule["outcome"] == "REQUIERE_REVISION"
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
     r = _submit(client, url, "op_guard_04", physical_confirmed="true",
                 normative_inputs=json.dumps({"RIC-E03":{"aplica":True,"valores":{"sensibilidad_ma":99}}}))
     assert r.json()["control"]["control_state"] == "INCOMPLETE"

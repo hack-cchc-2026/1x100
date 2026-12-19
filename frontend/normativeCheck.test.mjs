@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateRule, parseMeasure, serializeInputs } from './src/lib/normativeCheck.ts';
+import { evaluateRule, measurementBlocker, parseMeasure, serializeInputs } from './src/lib/normativeCheck.ts';
 
 const H01 = {
   rule_id: 'OGUC-H01', revision: 1, source_id: 'OGUC', article: '4.1.1', metodo: 'medicion',
@@ -70,4 +70,14 @@ test('zona húmeda del baño (RIC-E01, RIC-E02, RIC-L17): sin medidas, nunca CUM
     assert.equal(evaluateRule(def, { aplica: false, valores: {} }).outcome, 'NO_APLICA');
   }
   assert.match(evaluateRule(defs[1]).motivo, /documental/i);
+});
+
+test('applicable measurements must be complete and valid before conformity', () => {
+  for (const value of ['', 'abc', '2.2']) {
+    assert.ok(measurementBlocker([evaluateRule(H01, val('altura_piso_cielo_m', value))]));
+  }
+  assert.ok(measurementBlocker([evaluateRule(S15, val('altura_mecanismo_m', '0.96'))]));
+  assert.equal(measurementBlocker([evaluateRule(H01, val('altura_piso_cielo_m', '2.4'))]), null);
+  assert.equal(measurementBlocker([evaluateRule(H01, { aplica: false, valores: {} })]), null);
+  assert.equal(measurementBlocker([evaluateRule({ ...PIN, measures: [] })]), null);
 });

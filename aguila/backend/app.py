@@ -565,6 +565,33 @@ def create_app(
             raise HTTPException(status_code=404, detail="Sesión no encontrada.")
         return _build_session_snapshot(session_id)
 
+    async def check_relevance(raw, inst, step, proto):
+        if not visual_service.enabled:
+            return {"verdict": "OFF", "message": "Modo manual, sin auditoría visual."}
+        if len(raw) > max_snapshot or not check_chat_photo(raw, proto.globals):
+            return {"verdict": "QUALITY", "message": "Repite la foto con buena luz y enfoque."}
+        verdict = await visual_service.audit_photo(
+            raw, step, inst.room_code, (cfg.site_id, inst.session_id, inst.instance_id)
+        )
+        messages = {
+            "MATCH": "Elemento identificado.",
+            "WRONG_OBJECT": f"La foto muestra otro elemento. Fotografía el control «{step.title}».",
+            "UNCERTAIN": f"No se distingue «{step.title}». Repite la foto mostrando el elemento completo.",
+            "UNAVAILABLE": "No se pudo verificar la foto. Reintenta la sincronización.",
+        }
+        return {"verdict": verdict, "message": messages[verdict]}
+
+    @app.post("/api/v1/sessions/{session_id}/controls/{instance_id}/photo-review")
+    async def review_capture(session_id: str, instance_id: str, photo: UploadFile = File(...)):
+        inst = storage.get_control_instance(instance_id)
+        if inst is None or inst.session_id != session_id:
+            raise HTTPException(404, "Control no encontrado en la sesión.")
+        proto = _require_protocols()
+        step = find_step(proto, inst.room_code, inst.step_code)
+        if step is None:
+            raise HTTPException(500, "Paso de protocolo inconsistente.")
+        return await check_relevance(await photo.read(max_snapshot + 1), inst, step, proto)
+
     @app.post("/api/v1/sessions/{session_id}/controls/{instance_id}/evaluate")
     async def evaluate_control(
         request: Request,
@@ -671,6 +698,27 @@ def create_app(
                 detail="Conflicto de idempotencia: mismo op_id con contenido diferente.",
             )
 
+        # Revisar cada captura antes de guardarla, incluso al sincronizar sin previsualización.
+        photo_reviews = []
+        rejected = []
+        if visual_service.enabled and (photo_bytes or extra_photo_bytes):
+            retained = []
+            for index, raw in enumerate(([photo_bytes] if photo_bytes else []) + extra_photo_bytes, 1):
+                review = await check_relevance(raw, inst, step, proto)
+                photo_reviews.append({"index": index, **review})
+                if (review["verdict"] == "UNAVAILABLE" and visual_service.url and visual_service.model
+                        and outcome != "OBSERVED" and not (outcome == "INCOMPLETE" and inspector_text.strip())):
+                    # No confirmar la operación local ni perder el lote cuando el nodo falla.
+                    raise HTTPException(503, review["message"])
+                if review["verdict"] == "UNAVAILABLE":
+                    review["message"] = "Verificación visual pendiente. Vuelve a adjuntar la foto cuando haya conexión."
+                if review["verdict"] == "MATCH":
+                    retained.append(raw)
+                else:
+                    rejected.append(f"Foto {index}: {review['message']}")
+            photo_bytes = retained[0] if retained else b""
+            extra_photo_bytes = retained[1:]
+
         now_iso = datetime.now(timezone.utc).isoformat()
         captured_ts = captured_at_local or now_iso
         attempt_no = storage.next_attempt_number(instance_id)
@@ -685,6 +733,8 @@ def create_app(
         acoustic_result_dict: dict[str, object] | None = None
         detected_acoustic = acoustic_classification
 
+        if photo_reviews:
+            ai_indication["photo_reviews"] = photo_reviews
         if audio_bytes:
             try:
                 tap_res = analyze_ceramic_tap_wav(audio_bytes)
@@ -842,7 +892,10 @@ def create_app(
 
         # La calidad técnica no es validez semántica ni cumplimiento.
         visual_assessment = None
-        visual_blockers: list[str] = []
+        visual_blockers: list[str] = list(rejected)
+        if rejected and not photo_bytes:
+            visual_assessment = unavailable(" ".join(rejected))
+            ai_indication["visual_assessment"] = visual_assessment
         if outcome == "OBSERVED" and photo_bytes and not photo_rejected and visual_service.enabled:
             # Advisory only. An unavailable model must never suppress the inspector's finding.
             applicable = {r["rule_id"] for r in normative_results if r["outcome"] != "NO_APLICA"}
@@ -862,7 +915,7 @@ def create_app(
                 elif all(r["outcome"] == "NO_APLICA" for r in normative_results):
                     visual_blockers.append("Ninguna regla declarada aplicable; revisa la aplicabilidad del control.")
                 semantic_photo = photo_bytes if not photo_rejected else b""
-                if not semantic_photo and not photo_rejected and evidence_urls.get("PHOTO"):
+                if not semantic_photo and not rejected and not photo_rejected and evidence_urls.get("PHOTO"):
                     # Revalidar evidencia previa; solo rutas locales generadas por la bóveda.
                     try:
                         photo_id = evidence_urls["PHOTO"].rsplit("/", 1)[-1].removesuffix(".jpg")
@@ -874,9 +927,10 @@ def create_app(
                     except (ValueError, OSError):
                         semantic_photo = b""
                 if not semantic_photo:
-                    visual_blockers.append("Foto insuficiente; repite la captura. " + (
-                        "; ".join(str(issue) for issue in (photo_quality_dict or {}).get("issues", []))
-                    ))
+                    if not rejected:
+                        visual_blockers.append("Foto insuficiente; repite la captura. " + (
+                            "; ".join(str(issue) for issue in (photo_quality_dict or {}).get("issues", []))
+                        ))
                 elif visual_service.enabled:
                     # Incluir solamente las reglas asociadas al control y declaradas aplicables.
                     applicable = {r["rule_id"] for r in normative_results if r["outcome"] != "NO_APLICA"}
@@ -926,7 +980,10 @@ def create_app(
             should_create_obs = outcome == "OBSERVED" or bool(
                 outcome == "INCOMPLETE" and inspector_text.strip()
             )
-            if missing and not exception_authorized_by.strip():
+            if rejected:
+                effective_state = "INCOMPLETE"
+                agent_message = ("Hallazgo registrado. " if should_create_obs else "") + " ".join(rejected)
+            elif missing and not exception_authorized_by.strip():
                 # Un control ya OBSERVED no vuelve a INCOMPLETE por seguir abierta su corrección;
                 # pero si es la primera evaluación y falta evidencia obligatoria, queda INCOMPLETE.
                 if inst.control_state == "OBSERVED" and outcome == "OBSERVED":
@@ -993,7 +1050,7 @@ def create_app(
                     session_id=session_id,
                     instance_id=instance_id,
                     review_status="PENDING_REVIEW",
-                    evidence_pending=bool(missing) or photo_rejected,
+                    evidence_pending=bool(missing or rejected) or photo_rejected,
                     contract_match_verified=matched_contract is not None,
                     normative_checks=normative_results,
                 )
@@ -1049,6 +1106,7 @@ def create_app(
             "recipient_warning": recipient_warning or snapshot["recipient_warning"],
             "acoustic_result": acoustic_result_dict,
             "photo_quality": photo_quality_dict,
+            "photo_reviews": photo_reviews,
             "control": updated_inst.model_dump(),
             "observation": created_obs.model_dump() if created_obs else None,
             "normative_checks": normative_results,

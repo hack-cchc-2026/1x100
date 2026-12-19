@@ -79,6 +79,8 @@ def test_remote_uses_image_and_step_rules_but_abstains_for_wrong_object(tmp_path
         body = json.loads(request.content)
         assert body["messages"][1]["images"][0]
         context = json.loads(body["messages"][1]["content"])
+        if body["format"]["title"] == "PhotoRelevance":
+            return httpx.Response(200, json={"message":{"content":json.dumps({"verdict":"MATCH"})}})
         assert any(r["rule_id"] == "CDT-SEL-01" for r in context["reglas_de_referencia"])
         return httpx.Response(200, json={"message":{"content":json.dumps({
             "status":"NOT_EVALUABLE","summary":"No se ve el sello.","rule_ids":["CDT-SEL-01"]
@@ -119,6 +121,8 @@ def test_rejected_photo_can_be_replaced_after_sync(tmp_path, monkeypatch):
 def test_fake_vision_result_with_invented_rule_cannot_approve(tmp_path, monkeypatch):
     original = httpx.AsyncClient
     def handle(request):
+        if json.loads(request.content)["format"]["title"] == "PhotoRelevance":
+            return httpx.Response(200, json={"message":{"content":json.dumps({"verdict":"MATCH"})}})
         return httpx.Response(200, json={"message":{"content":json.dumps({
             "status":"VISIBLE_NO_FINDING","summary":"Todo correcto","rule_ids":["INVENTADA"]
         })}})
@@ -232,6 +236,8 @@ def test_observed_photo_never_erases_human_finding(tmp_path, monkeypatch):
     assert r.status_code == 201 and len(calls) == 1
     assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
     assert r.json()["observation"]["status"] == "OPEN"
+    assert r.json()["observation"]["evidence_pending"]
+    assert "PHOTO" not in r.json()["control"]["provided_evidence"]
 
 
 def test_chat_accepts_up_to_4_photos_scaled_768_and_rejects_5(tmp_path, monkeypatch):
@@ -306,3 +312,69 @@ def test_evaluate_stores_extra_photos_and_rejects_over_4(tmp_path, monkeypatch):
         files=too_many,
     )
     assert r_bad.status_code == 422
+
+
+def _audit_client(tmp_path, monkeypatch, verdicts):
+    original = httpx.AsyncClient
+    seen = []
+
+    def handle(request):
+        payload = json.loads(request.content)
+        user = payload["messages"][-1]
+        context = json.loads(user["content"])
+        if payload["format"]["title"] == "PhotoRelevance":
+            assert len(user["images"]) == 1
+            seen.append(context["codigo"])
+            verdict = verdicts.pop(0)
+            if verdict == "DOWN":
+                return httpx.Response(503)
+            result = {"verdict": verdict}
+        else:
+            result = {"status": "VISIBLE_NO_FINDING", "summary": "Sello visible.",
+                      "rule_ids": [r["rule_id"] for r in context["reglas_de_referencia"]]}
+        return httpx.Response(200, json={"message": {"content": json.dumps(result)}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    return client, _control(client, "SELLO_SILICONA_TINA"), seen
+
+
+def test_relevance_rejects_wrong_object_without_storing_and_preserves_finding(tmp_path, monkeypatch):
+    client, url, seen = _audit_client(tmp_path, monkeypatch, ["WRONG_OBJECT", "UNCERTAIN"])
+    result = _submit(client, url, "op_wrong_object", physical_confirmed="true").json()
+    assert result["control"]["control_state"] == "INCOMPLETE"
+    assert "PHOTO" not in result["control"]["provided_evidence"]
+    assert "otro elemento" in result["agent_message"]
+    result = _submit(client, url, "op_uncertain", outcome="OBSERVED", inspector_text="Sello roto").json()
+    assert result["observation"]["evidence_pending"]
+    assert "No se distingue" in result["agent_message"]
+    assert not list((tmp_path/"evidence").rglob("*.jpg"))
+    assert len(seen) == 2
+
+
+def test_relevance_mixed_batch_keeps_matching_image_and_rechecks_other_step(tmp_path, monkeypatch):
+    client, url, seen = _audit_client(tmp_path, monkeypatch, ["WRONG_OBJECT", "MATCH", "WRONG_OBJECT"])
+    result = client.post(url, data={"op_id":"op_mixed_photos", "outcome":"CONFORMANT",
+                                    "physical_confirmed":"true"},
+                         files=[("photo", ("a.jpg", _jpeg(), "image/jpeg")),
+                                ("extra_photos", ("b.jpg", _jpeg((360,240)), "image/jpeg"))]).json()
+    assert result["control"]["control_state"] == "INCOMPLETE"
+    assert list(result["control"]["evidence_urls"]) == ["PHOTO"]
+    assert [x["verdict"] for x in result["photo_reviews"]] == ["WRONG_OBJECT", "MATCH"]
+    snap = client.get("/api/v1/sessions/ses_guard_test").json()
+    other = next(c for c in snap["controls"] if c["step_code"] == "CERAMICA_ADHERENCIA")
+    endpoint = f"/api/v1/sessions/ses_guard_test/controls/{other['instance_id']}/photo-review"
+    response = client.post(endpoint, files={"photo": ("b.jpg", _jpeg((360,240)), "image/jpeg")})
+    assert response.json()["verdict"] == "WRONG_OBJECT"
+    assert seen == ["SELLO_SILICONA_TINA"] * 2 + ["CERAMICA_ADHERENCIA"]
+
+
+def test_relevance_outage_retry_and_preview_reuse(tmp_path, monkeypatch):
+    client, url, seen = _audit_client(tmp_path, monkeypatch, ["DOWN", "MATCH"])
+    assert _submit(client, url, "op_retry_audit", physical_confirmed="true").status_code == 503
+    preview = client.post(url.replace("/evaluate", "/photo-review"),
+                          files={"photo": ("a.jpg", _jpeg(), "image/jpeg")})
+    assert preview.json()["verdict"] == "MATCH"
+    result = _submit(client, url, "op_retry_audit", physical_confirmed="true").json()
+    assert result["control"]["control_state"] == "CONFORMANT"
+    assert len(seen) == 2

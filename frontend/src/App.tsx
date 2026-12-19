@@ -776,18 +776,53 @@ export default function App({
     const sequence = ++photoSequence.current;
     try {
       const processed: ClientPhotoCheck[] = [];
+      const rejected: string[] = [];
+      let pendingReview = false;
       for (const file of batch) {
         const check = await processAndCheckPhoto(file);
+        let rejection = "";
+        if (check.isAcceptable && activeCtrl && session && sequence === photoSequence.current) {
+          if (navigator.onLine) {
+            setBanner({kind: "info", text: "Revisando la foto para el control actual…"});
+            const fd = new FormData();
+            fd.append("photo", check.blob, "capture.jpg");
+            try {
+              const response = await fetch(
+                `/api/v1/sessions/${session.session.session_id}/controls/${activeCtrl.instance_id}/photo-review`,
+                { method: "POST", body: fd, signal: AbortSignal.timeout(25000) }
+              );
+              const review = response.ok ? await response.json() : null;
+              if (["WRONG_OBJECT", "UNCERTAIN", "QUALITY"].includes(review?.verdict)) {
+                rejection = review.message;
+              } else if (review?.verdict !== "MATCH" && review?.verdict !== "OFF") {
+                pendingReview = true;
+              }
+            } catch {
+              pendingReview = true;
+            }
+          } else {
+            pendingReview = true;
+          }
+        }
         if (sequence !== photoSequence.current) {
           URL.revokeObjectURL(check.previewUrl);
           processed.forEach((p) => URL.revokeObjectURL(p.previewUrl));
           return;
         }
-        processed.push(check);
+        if (rejection) {
+          URL.revokeObjectURL(check.previewUrl);
+          rejected.push(rejection);
+        } else {
+          processed.push(check);
+        }
       }
       setPhotoChecks((prev) => [...prev, ...processed].slice(0, MAX_PHOTOS_PER_CONTROL));
       const bad = processed.find((p) => !p.isAcceptable);
-      if (bad) {
+      if (rejected.length) {
+        setBanner({kind: "warn", text: `${rejected.length} foto(s) sin adjuntar. ${rejected[0]}`});
+      } else if (pendingReview && !bad) {
+        setBanner({kind: "warn", text: "Foto pendiente de verificación al sincronizar."});
+      } else if (bad) {
         setBanner({
           kind: "warn",
           text: `Foto insuficiente: ${formatPhotoIssues(bad.issues)}.`,

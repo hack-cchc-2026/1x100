@@ -1046,10 +1046,11 @@ export function InspectorWorkspace({
                             type="button"
                             className={`copilot-mode-btn ${showAskInput ? "active" : ""}`}
                             aria-expanded={showAskInput}
+                            aria-label={showAskInput ? "Ocultar entrada de texto" : "Escribir consulta sin micrófono"}
                             onClick={() => setShowAskInput((prev) => !prev)}
                           >
                             <Keyboard size={14} aria-hidden="true" />
-                            {showAskInput ? "Ocultar teclado" : "Teclado (ruido)"}
+                            {showAskInput ? "Cerrar" : "Escribir"}
                           </button>
                         </div>
                         {proactive && (

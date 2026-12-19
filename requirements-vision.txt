@@ -1,0 +1,5 @@
+# Opcional: reconocimiento de foto con Florence-2 (AGUILA_VISION_ENABLED=true).
+# No se instala en la imagen por defecto. En CPU basta torch de CPU.
+torch>=2.4
+transformers>=4.56,<6
+pillow>=10.4,<12.0

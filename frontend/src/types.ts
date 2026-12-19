@@ -175,3 +175,13 @@ export interface QueuedOperation {
   sync_state: SyncState;
   last_error?: string;
 }
+
+/** Sugerencia del modelo de visión (opcional). Siempre la confirma el inspector. */
+export interface VisionHint {
+  available: boolean;
+  element_label?: string | null;
+  state_hint?: string;
+  matches_current_step?: boolean;
+  candidate_steps?: Array<{ room_code: string; step_code: string; title: string }>;
+  note?: string;
+}

@@ -27,6 +27,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from aguila.backend.access import install_access
@@ -43,6 +44,12 @@ from aguila.backend.storage import AguilaV2Storage
 from aguila.domain.acoustic import analyze_ceramic_tap_wav
 from aguila.domain.analyzer import DeterministicOfflineAnalyzer, VlmAnalyzer
 from aguila.domain.evidence import EvidenceVault, evaluate_photo_quality
+from aguila.domain.vision import (
+    MAX_PHOTO_BYTES,
+    PhotoDescriber,
+    describer_from_env,
+    suggest_from_caption,
+)
 from aguila.domain.loaders import (
     find_step,
     load_inspection_protocols,
@@ -173,6 +180,7 @@ def create_app(
     settings: AppSettings | None = None,
     notification_channel: NotificationChannel | None = None,
     analyzer: VlmAnalyzer | None = None,
+    photo_describer: PhotoDescriber | None = None,
 ) -> FastAPI:
     """Construye la aplicación FastAPI modular de Águila 2.0 (Rev. 3)."""
     cfg = settings or AppSettings.from_env()
@@ -218,6 +226,7 @@ def create_app(
         offline_mode=cfg.offline_mode,
     )
     vlm_analyzer: VlmAnalyzer = analyzer or DeterministicOfflineAnalyzer()
+    describer: PhotoDescriber = photo_describer or describer_from_env()
     scorer = SubcontractorReliabilityScorer()
     normative_catalog = NormativeCatalog.from_migrations_dir(Path("supabase/migrations"))
     agent_service = ConversationalAgentService(catalog=normative_catalog)
@@ -954,6 +963,56 @@ def create_app(
         }
 
     # --- Rutas clásicas conservadas y alineadas a Revisión 3 ---
+
+    # --- Reconocimiento de foto (opcional, AGUILA_VISION_ENABLED) ---
+    # Solo sugiere elemento y controles; el inspector confirma. Nunca cierra hallazgos.
+
+    @app.get("/api/v1/vision/status")
+    async def vision_status() -> dict[str, Any]:
+        return describer.status()
+
+    @app.post("/api/v1/vision/suggest")
+    async def vision_suggest(
+        photo: UploadFile = File(...),
+        room_code: str = Form(default=""),
+        step_code: str = Form(default=""),
+    ) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "requires_inspector_confirmation": True,
+            "closes_findings": False,
+            "note": "Sugerencia automática: confírmala tú. La foto no cierra ni crea hallazgos.",
+        }
+        raw = await photo.read(MAX_PHOTO_BYTES + 1)
+        if len(raw) > MAX_PHOTO_BYTES:
+            raise HTTPException(status_code=413, detail="Foto demasiado grande para el reconocimiento.")
+        status = describer.status()
+        if not status.get("enabled"):
+            return {**base, "available": False, "reason": status.get("reason")}
+        caption = await run_in_threadpool(describer.describe, raw)
+        if caption is None:
+            return {**base, "available": False, "reason": describer.status().get("reason")
+                    or "No se pudo describir la foto."}
+        sug = suggest_from_caption(caption)
+        candidates: list[dict[str, Any]] = []
+        if protocols is not None:
+            for rc, room in protocols.rooms.items():
+                if room_code and rc != room_code:
+                    continue
+                for st in room.steps:
+                    if st.step_code in sug.step_codes:
+                        candidates.append({"room_code": rc, "step_code": st.step_code, "title": st.title})
+        return {
+            **base,
+            "available": True,
+            "model": describer.model_id,
+            "caption_en": sug.caption,
+            "element_code": sug.element_code,
+            "element_label": sug.element_label,
+            "state_hint": sug.state_hint,
+            "matched_terms": sug.matched_terms,
+            "candidate_steps": candidates,
+            "matches_current_step": bool(step_code) and step_code in sug.step_codes,
+        }
 
     @app.post("/api/v1/inspections/analyze-tap")
     async def analyze_tap(audio: UploadFile = File(...)) -> dict[str, Any]:

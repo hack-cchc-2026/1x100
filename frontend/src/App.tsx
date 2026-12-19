@@ -27,6 +27,7 @@ import type {
   ReportVersion,
   SessionSnapshot,
   SiteAssignment,
+  VisionHint,
 } from "./types";
 
 import type { Identity } from "./AccessGate";
@@ -82,6 +83,7 @@ export default function App({
   const [physicalConfirmed, setPhysicalConfirmed] = useState(false);
   const [tapCapture, setTapCapture] = useState<TapCaptureResult | null>(null);
   const [photoCheck, setPhotoCheck] = useState<ClientPhotoCheck | null>(null);
+  const [visionHint, setVisionHint] = useState<VisionHint | null>(null);
   const [recording, setRecording] = useState(false);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const syncingRef = useRef(false);
@@ -100,6 +102,7 @@ export default function App({
   function resetCaptureDraft() {
     setTapCapture(null);
     setPhotoCheck(null);
+    setVisionHint(null);
     setInspectorText("");
     setReasonText("");
     setPhysicalConfirmed(false);
@@ -681,6 +684,10 @@ export default function App({
     try {
       const check = await processAndCheckPhoto(file);
       setPhotoCheck(check);
+      setVisionHint(null);
+      if (check.isAcceptable && online && activeCtrl) {
+        void requestVisionHint(check.blob, activeCtrl.room_code, activeCtrl.step_code);
+      }
       if (!check.isAcceptable) {
         setBanner({
           kind: "warn",
@@ -699,6 +706,22 @@ export default function App({
       });
     } finally {
       e.target.value = "";
+    }
+  }
+
+  /** Sugerencia opcional del modelo de visión. Si está apagado o falla, no muestra nada. */
+  async function requestVisionHint(blob: Blob, roomCode: string, stepCode: string) {
+    try {
+      const fd = new FormData();
+      fd.append("photo", blob, "foto.jpg");
+      fd.append("room_code", roomCode);
+      fd.append("step_code", stepCode);
+      const r = await fetch("/api/v1/vision/suggest", { method: "POST", body: fd });
+      if (!r.ok) return;
+      const body = (await r.json()) as VisionHint;
+      if (body.available && body.element_label) setVisionHint(body);
+    } catch {
+      /* sin red o sin modelo: el flujo sigue igual */
     }
   }
 
@@ -887,6 +910,7 @@ export default function App({
             physicalConfirmed={physicalConfirmed}
             tapCapture={tapCapture}
             photoCheck={photoCheck}
+            visionHint={visionHint}
             recording={recording}
             onUnitIdChange={setUnitId}
             onInspectorIdChange={identity.development ? setInspectorId : () => {}}

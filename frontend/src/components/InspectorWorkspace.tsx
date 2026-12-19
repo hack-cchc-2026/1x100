@@ -43,6 +43,7 @@ import type {
   ProtocolsPayload,
   SessionSnapshot,
   SiteAssignment,
+  VisionHint,
 } from "../types";
 
 type InspectorSubTab = "recorrido" | "resumen";
@@ -70,6 +71,7 @@ interface InspectorWorkspaceProps {
   physicalConfirmed: boolean;
   tapCapture: TapCaptureResult | null;
   photoCheck: ClientPhotoCheck | null;
+  visionHint?: VisionHint | null;
   recording: boolean;
   onUnitIdChange: (v: string) => void;
   onInspectorIdChange: (v: string) => void;
@@ -113,6 +115,7 @@ export function InspectorWorkspace({
   physicalConfirmed,
   tapCapture,
   photoCheck,
+  visionHint,
   recording,
   onUnitIdChange,
   onInspectorIdChange,
@@ -895,6 +898,16 @@ export function InspectorWorkspace({
                                 alt={`${activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}, ${activeCtrl.title}, captura actual`}
                               />
                             </div>
+                          )}
+                          {photoCheck && visionHint?.element_label && (
+                            <p className="vision-hint" role="status">
+                              <strong>Sugerencia (verifícala):</strong> parece{" "}
+                              {visionHint.element_label}
+                              {visionHint.matches_current_step
+                                ? ", coincide con este control."
+                                : ", no coincide con este control."}{" "}
+                              Estado: {visionHint.state_hint}. La foto no cierra hallazgos.
+                            </p>
                           )}
                         </div>
                       </div>

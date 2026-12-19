@@ -1,4 +1,7 @@
-import { fingerprint } from "./tapSpectrum";
+import { fingerprint, summarizeSpectrum } from "./tapSpectrum";
+
+export const TAP_DURATION_MS = 5000;
+export const TAP_DURATION_SECONDS = 5;
 
 export interface TapCaptureResult {
   wavBlob: Blob;
@@ -7,6 +10,10 @@ export interface TapCaptureResult {
   message: string;
   comparison?: "SIMILAR" | "DIFFERENT" | "NO_REFERENCE";
   referenceId?: string;
+  distance?: number;
+  lowBandRatio?: number;
+  centroidHz?: number;
+  durationSeconds?: number;
 }
 
 function encodeWavPcm16(samples: Float32Array, sampleRate: number): Blob {
@@ -36,33 +43,64 @@ function encodeWavPcm16(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-export async function recordTap3Seconds(): Promise<TapCaptureResult> {
+/** Graba 5 segundos de golpes acusticos con cuenta regresiva opcional y extrae perfil FFT. */
+export async function recordTap(
+  onTick?: (remainingSeconds: number) => void
+): Promise<TapCaptureResult> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("Usa HTTPS o localhost para grabar.");
   const ctx = new AudioContext();
   let stream: MediaStream | undefined;
+  let tickTimer: number | undefined;
   try {
     await ctx.resume();
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
     const source = ctx.createMediaStreamSource(stream);
     const recorder = ctx.createScriptProcessor(2048, 1, 1);
     const chunks: Float32Array[] = [];
-    recorder.onaudioprocess = e => chunks.push(e.inputBuffer.getChannelData(0).slice());
+    recorder.onaudioprocess = (e) => chunks.push(e.inputBuffer.getChannelData(0).slice());
     source.connect(recorder);
     recorder.connect(ctx.destination);
-    await new Promise(resolve => setTimeout(resolve, 3000));
+
+    let remaining = TAP_DURATION_SECONDS;
+    onTick?.(remaining);
+    tickTimer = window.setInterval(() => {
+      remaining = Math.max(1, remaining - 1);
+      onTick?.(remaining);
+    }, 1000);
+
+    await new Promise((resolve) => setTimeout(resolve, TAP_DURATION_MS));
     recorder.disconnect();
     source.disconnect();
+
     const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
     let offset = 0;
-    for (const c of chunks) { samples.set(c, offset); offset += c.length; }
+    for (const c of chunks) {
+      samples.set(c, offset);
+      offset += c.length;
+    }
     const profile = fingerprint(samples, ctx.sampleRate);
-    if (!profile) throw new Error("Audio inconcluso. Repite tres golpes separados y parejos en un entorno silencioso.");
-    return { wavBlob: encodeWavPcm16(samples, ctx.sampleRate), profile, rate: ctx.sampleRate,
-      message: "Tres golpes registrados." };
+    if (!profile) {
+      throw new Error(
+        "Audio inconcluso. Da entre 3 y 5 golpes firmes y separados en 5 segundos."
+      );
+    }
+    const summary = summarizeSpectrum(profile);
+    return {
+      wavBlob: encodeWavPcm16(samples, ctx.sampleRate),
+      profile,
+      rate: ctx.sampleRate,
+      message: "Golpes registrados.",
+      lowBandRatio: summary.lowBandRatio,
+      centroidHz: summary.centroidHz,
+      durationSeconds: TAP_DURATION_SECONDS,
+    };
   } finally {
-    stream?.getTracks().forEach(t => t.stop());
+    if (tickTimer !== undefined) window.clearInterval(tickTimer);
+    stream?.getTracks().forEach((t) => t.stop());
     await ctx.close();
   }
 }
+
+export const recordTap3Seconds = () => recordTap();

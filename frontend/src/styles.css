@@ -1393,6 +1393,100 @@ label:focus-within {
   color: var(--ink-secondary);
 }
 
+.photo-multi-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.photo-evidence-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.photo-evidence-grid.single {
+  grid-template-columns: 1fr;
+}
+
+.photo-evidence-grid.multi {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.photo-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(13, 20, 27, 0.82);
+  color: #ffffff;
+  font-size: 1.1rem;
+  line-height: 1;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.photo-add-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.photo-add-more-btn:hover {
+  border-color: var(--brand-accent);
+}
+
+.tap-telemetry-line {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+}
+
+.copilot-vision-box {
+  display: grid;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+
+.copilot-attach-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.copilot-attach-row input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--brand-primary);
+}
+
+.copilot-attach-note {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
 .photo-evidence-frame {
   width: 100%;
   border-radius: var(--radius-md);

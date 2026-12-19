@@ -245,6 +245,7 @@ export interface QueuedOperation {
   payload: Record<string, string | boolean | string[] | InspectionPlan>;
   audio_blob?: Blob;
   photo_blob?: Blob;
+  extra_photo_blobs?: Blob[];
   captured_at_local: string;
   sync_state: SyncState;
   last_error?: string;

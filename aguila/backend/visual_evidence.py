@@ -37,13 +37,13 @@ def check_chat_photo(photo: bytes, limits: Any) -> bool:
         return False
 
 
-def clean_image(photo: bytes) -> str:
+def clean_image(photo: bytes, max_dim: int = 1280) -> str:
     """Normalize the same capture for both chat and evidence, without EXIF or GPS."""
     with Image.open(io.BytesIO(photo)) as raw:
         if raw.width * raw.height > 20_000_000:
             raise ValueError("Imagen demasiado grande")
         im = ImageOps.exif_transpose(raw).convert("RGB")
-        im.thumbnail((1280, 1280))
+        im.thumbnail((max_dim, max_dim))
         clean = Image.new("RGB", im.size)
         clean.paste(im)
         buf = io.BytesIO()
@@ -59,7 +59,13 @@ class VisualEvidenceService:
         # No activar ni elegir un proveedor/modelo implícitamente.
         self.enabled = os.getenv("VLM_DRY_RUN", "true").lower() == "false"
 
-    async def evaluate(self, photo: bytes, step: InspectionStepDefinition, rules: list[dict[str, Any]]) -> dict[str, Any]:
+    async def evaluate(
+        self,
+        photo: bytes,
+        step: InspectionStepDefinition,
+        rules: list[dict[str, Any]],
+        extra_photos: list[bytes] | None = None,
+    ) -> dict[str, Any]:
         if not self.enabled:
             return unavailable("Modo manual/offline: no se ejecutó análisis visual del modelo.")
         if not self.url or not self.model:
@@ -67,14 +73,17 @@ class VisualEvidenceService:
         if not rules:
             return unavailable("Sin reglas aplicables disponibles para el modelo; requiere revisión.")
         try:
-            encoded = clean_image(photo)
+            all_photos = [photo, *(extra_photos or [])][:4]
+            max_dim = 768 if len(all_photos) > 1 else 1280
+            encoded_list = [clean_image(p, max_dim=max_dim) for p in all_photos]
             context = {
                 "control": step.title, "guia": step.voice_prompt,
                 "reglas_de_referencia": rules,
+                "cantidad_fotos": len(encoded_list),
             }
             prompt = (
-                "Evalúa solo si la imagen muestra claramente el elemento y los criterios visibles "
-                "del control. Si está borrosa, cortada, oscura, es de otro objeto, o no permite "
+                "Evalúa solo si la(s) imagen(es) muestra(n) claramente el elemento y los criterios visibles "
+                "del control. Si está(n) borrosa(s), cortada(s), oscura(s), es de otro objeto, o no permite "
                 "ver un criterio visible, responde NOT_EVALUABLE y explica cómo repetir la foto. "
                 "Si ves un posible defecto, POSSIBLE_FINDING; si el elemento y sus criterios "
                 "visibles son claros sin defecto aparente, VISIBLE_NO_FINDING. Nunca certifiques "
@@ -87,12 +96,13 @@ class VisualEvidenceService:
                 "messages": [
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": json.dumps(context, ensure_ascii=False),
-                     "images": [encoded]},
+                     "images": encoded_list},
                 ],
                 "format": VisualReply.model_json_schema(), "think": False,
             }
             headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-            async with httpx.AsyncClient(timeout=35.0) as client:
+            timeout_s = 45.0 if len(encoded_list) > 1 else 35.0
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
                 response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
                 response.raise_for_status()
             reply = VisualReply.model_validate_json(response.json()["message"]["content"])

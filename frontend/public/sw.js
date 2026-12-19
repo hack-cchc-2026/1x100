@@ -1,4 +1,4 @@
-const CACHE_NAME = "aguila-shell-v20";
+const CACHE_NAME = "aguila-shell-v21";
 const SHELL_URLS = [
   "/",
   "/app",

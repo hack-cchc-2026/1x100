@@ -99,6 +99,7 @@ from aguila.domain.session_engine import (
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
 AUTHORIZED_REVIEW_ROLES = {"QUALITY_LEAD", "SITE_MANAGER"}
 DEFAULT_SITE_ID = "OBRA-LOS-CASTANOS"
+MAX_PHOTOS_PER_TURN = 4
 
 
 @dataclass(frozen=True)
@@ -584,6 +585,7 @@ def create_app(
         normative_inputs: str = Form(default="", max_length=8000),
         audio: UploadFile | None = File(default=None),
         photo: UploadFile | None = File(default=None),
+        extra_photos: list[UploadFile] | None = File(default=None),
     ) -> JSONResponse:
         """Evalúa un control esperado con idempotencia estricta y validación de evidencia."""
         if not cfg.development:
@@ -610,6 +612,15 @@ def create_app(
 
         audio_bytes = await audio.read() if audio is not None else b""
         photo_bytes = await photo.read() if photo is not None else b""
+        extra_photo_files = list(extra_photos or [])
+        total_uploaded_photos = (1 if photo_bytes else 0) + len(extra_photo_files)
+        if total_uploaded_photos > MAX_PHOTOS_PER_TURN:
+            raise HTTPException(status_code=422, detail=f"Máximo {MAX_PHOTOS_PER_TURN} fotos por control.")
+        extra_photo_bytes: list[bytes] = []
+        for ef in extra_photo_files:
+            eb = await ef.read()
+            if eb:
+                extra_photo_bytes.append(eb)
 
         if local_comparison:
             needs_reference = local_comparison != "NO_REFERENCE"
@@ -646,6 +657,8 @@ def create_app(
             hasher.update(json.dumps([local_comparison, reference_id]).encode())
         hasher.update(audio_bytes)
         hasher.update(photo_bytes)
+        for eb in extra_photo_bytes:
+            hasher.update(eb)
         content_sha256 = hasher.hexdigest()
 
         prev = storage.lookup_idempotency(op_id)
@@ -781,6 +794,40 @@ def create_app(
             except Exception as exc:  # noqa: BLE001 — validación explícita foto
                 raise HTTPException(status_code=422, detail=f"Foto inválida: {exc}") from exc
 
+        extra_valid_bytes: list[bytes] = []
+        if extra_photo_bytes:
+            inst_hash = hashlib.sha256(instance_id.encode("utf-8")).hexdigest()[:10]
+            inst_slug = f"{re.sub(r'[^A-Za-z0-9_-]', '_', instance_id)[:40]}_{inst_hash}"
+            for idx, eb in enumerate(extra_photo_bytes, start=2):
+                try:
+                    epq = evaluate_photo_quality(
+                        eb,
+                        min_sharpness=proto.globals.min_sharpness_laplacian,
+                        min_brightness=proto.globals.min_brightness,
+                        max_brightness=proto.globals.max_brightness,
+                    )
+                except Exception:  # noqa: BLE001 — omitir extra corrupta sin perder principal
+                    continue
+                if not epq.is_acceptable:
+                    continue
+                extra_file_id = f"{inst_slug}_p{attempt_no:02d}_x{idx}"
+                saved_extra = vault.save_jpeg(extra_file_id, eb)
+                storage.record_evidence_blob(
+                    evidence_id=saved_extra.file_id,
+                    kind="PHOTO",
+                    file_path=str(saved_extra.path),
+                    sha256=saved_extra.sha256,
+                    size_bytes=saved_extra.size_bytes,
+                    quality_dict=epq.model_dump(),
+                    captured_by=actor_id,
+                    captured_at_local=captured_ts,
+                    instance_id=instance_id,
+                )
+                provided_kinds.add("PHOTO")
+                evidence_urls[f"PHOTO_{idx}"] = saved_extra.relative_url
+                evidence_ids.append(saved_extra.file_id)
+                extra_valid_bytes.append(eb)
+
         if physical_confirmed:
             provided_kinds.add("PHYSICAL_CONFIRM")
 
@@ -801,7 +848,9 @@ def create_app(
             applicable = {r["rule_id"] for r in normative_results if r["outcome"] != "NO_APLICA"}
             refs = [r for r in step_check_catalog(normative_checks_cfg, normative_catalog).get(inst.step_code, [])
                     if r["rule_id"] in applicable]
-            visual_assessment = await visual_service.evaluate(photo_bytes, step, refs)
+            visual_assessment = await visual_service.evaluate(
+                photo_bytes, step, refs, extra_photos=extra_valid_bytes or None
+            )
             ai_indication["visual_assessment"] = visual_assessment
         if outcome == "CONFORMANT":
             visual_blockers.extend(normative_blockers(normative_results))
@@ -1562,15 +1611,19 @@ def create_app(
         instance_id: str = Form(default=""),
         photo_status: str = Form(default=""),
         photo: UploadFile | None = File(default=None),
+        photos: list[UploadFile] | None = File(default=None),
         tap_comparison: str = Form(default=""),
+        tap_summary: str = Form(default=""),
         audio: UploadFile | None = File(default=None),
     ) -> dict[str, Any]:
-        image = None
+        encoded_images: list[str] = []
         active = None
         state_summary: dict[str, Any] = {
             "photo_status": photo_status,
             "tap_comparison": tap_comparison,
         }
+        if tap_summary.strip():
+            state_summary["tap_summary"] = tap_summary.strip()[:500]
         if session_id:
             session = storage.get_session(session_id)
             if session is not None:
@@ -1598,18 +1651,31 @@ def create_app(
                             "tolerance_ref": active.tolerance_ref,
                         }
                     )
+        uploaded_photos: list[UploadFile] = []
         if photo is not None:
+            uploaded_photos.append(photo)
+        if photos:
+            uploaded_photos.extend(photos)
+        if len(uploaded_photos) > MAX_PHOTOS_PER_TURN:
+            raise HTTPException(422, f"Máximo {MAX_PHOTOS_PER_TURN} fotos por consulta.")
+        if uploaded_photos:
             if not instance_id or active is None or active.instance_id != instance_id:
                 raise HTTPException(422, "La foto requiere el control exacto de la visita.")
             if not (visual_service.enabled and visual_service.model and visual_service.url):
                 raise HTTPException(503, "Visión no habilitada. No se envió la foto al modelo.")
-            raw = await photo.read(153601)
-            if len(raw) > 153600:
-                raise HTTPException(413, "La foto supera 150 KiB.")
-            if not check_chat_photo(raw, _require_protocols().globals):
-                raise HTTPException(422, "Foto insuficiente. Repite la captura con buena luz y enfoque.")
-            image = clean_image(raw)
-            state_summary["photo_status"] = "ATTACHED"
+            raw_photos: list[bytes] = []
+            for p_file in uploaded_photos:
+                raw = await p_file.read(153601)
+                if len(raw) > 153600:
+                    raise HTTPException(413, "La foto supera 150 KiB.")
+                if not check_chat_photo(raw, _require_protocols().globals):
+                    raise HTTPException(422, "Foto insuficiente. Repite la captura con buena luz y enfoque.")
+                raw_photos.append(raw)
+            max_dim = 768 if len(raw_photos) > 1 else 1280
+            encoded_images = [clean_image(r, max_dim=max_dim) for r in raw_photos]
+            state_summary["photo_status"] = (
+                "ATTACHED" if len(encoded_images) == 1 else f"ATTACHED_{len(encoded_images)}"
+            )
         audio_bytes = await audio.read() if audio is not None else None
         filename = (audio.filename or "voice.webm") if audio is not None else "voice.webm"
         result = await agent_service.handle_turn(
@@ -1617,10 +1683,10 @@ def create_app(
             audio_bytes=audio_bytes,
             audio_filename=filename,
             state_summary=state_summary,
-            image=image,
-            image_model=visual_service.model if image else None,
+            images=encoded_images or None,
+            image_model=visual_service.model if encoded_images else None,
         )
-        if image and not result.image_model:
+        if encoded_images and not result.image_model:
             # Never interpret a failed photo question as a command to mutate the visit.
             return result.model_copy(update={
                 "speech_reply": "No se pudo analizar la foto. Reintenta o continúa la revisión manual.",

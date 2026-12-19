@@ -232,3 +232,77 @@ def test_observed_photo_never_erases_human_finding(tmp_path, monkeypatch):
     assert r.status_code == 201 and len(calls) == 1
     assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
     assert r.json()["observation"]["status"] == "OPEN"
+
+
+def test_chat_accepts_up_to_4_photos_scaled_768_and_rejects_5(tmp_path, monkeypatch):
+    import base64
+
+    original = httpx.AsyncClient
+    received = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        received.append(body)
+        return httpx.Response(200, json={"message": {"content": json.dumps({
+            "speech_reply": "Se observan las 3 fotos del control.", "action": "OPEN_FINDING",
+        })}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    form = {"session_id": "ses_guard_test", "instance_id": url.split("/")[-2], "transcript_text": "¿Qué ves?"}
+
+    big_im = Image.new("RGB", (1024, 768), (120, 120, 120))
+    draw = ImageDraw.Draw(big_im)
+    for x in range(0, 1024, 64):
+        for y in range(0, 768, 64):
+            draw.rectangle((x, y, x + 63, y + 63), fill=(30, 30, 30) if (x + y) // 64 % 2 else (220, 220, 220))
+    big_buf = io.BytesIO()
+    big_im.save(big_buf, format="JPEG", quality=75)
+    big = big_buf.getvalue()
+    assert len(big) <= 153600
+    files_3 = [("photos", (f"f{i}.jpg", big, "image/jpeg")) for i in range(3)]
+    res = client.post("/api/v1/agent/turn", data=form, files=files_3)
+    assert res.status_code == 200, res.text
+    reply = res.json()
+    assert reply["action"] == "NONE"
+    assert reply["image_model"] == "team-selected-test-model"
+    imgs = received[0]["messages"][1]["images"]
+    assert len(imgs) == 3
+    for enc in imgs:
+        im = Image.open(io.BytesIO(base64.b64decode(enc)))
+        assert max(im.size) <= 768
+
+    files_5 = [("photos", (f"f{i}.jpg", _jpeg(), "image/jpeg")) for i in range(5)]
+    res_5 = client.post("/api/v1/agent/turn", data=form, files=files_5)
+    assert res_5.status_code == 422
+
+
+def test_evaluate_stores_extra_photos_and_rejects_over_4(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    files = [
+        ("photo", ("p1.jpg", _jpeg(), "image/jpeg")),
+        ("extra_photos", ("p2.jpg", _jpeg((340, 240)), "image/jpeg")),
+        ("extra_photos", ("p3.jpg", _jpeg((360, 240)), "image/jpeg")),
+    ]
+    r = client.post(
+        url,
+        data={"op_id": "op_multi_01", "outcome": "OBSERVED", "inspector_text": "Sello cortado."},
+        files=files,
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    ev_urls = body["control"]["evidence_urls"]
+    assert "PHOTO" in ev_urls and "PHOTO_2" in ev_urls and "PHOTO_3" in ev_urls
+
+    too_many = [
+        ("photo", ("p1.jpg", _jpeg(), "image/jpeg")),
+        *[("extra_photos", (f"p{i}.jpg", _jpeg(), "image/jpeg")) for i in range(2, 6)],
+    ]
+    r_bad = client.post(
+        url,
+        data={"op_id": "op_multi_02", "outcome": "OBSERVED", "inspector_text": "Demasiadas."},
+        files=too_many,
+    )
+    assert r_bad.status_code == 422

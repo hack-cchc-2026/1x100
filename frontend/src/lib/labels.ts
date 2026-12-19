@@ -41,7 +41,7 @@ const REVIEW_STATUS_LABELS: Record<string, string> = {
 };
 
 const EVIDENCE_LABELS: Record<EvidenceKind, string> = {
-  AUDIO_TAP: "Prueba de golpe (3 s)",
+  AUDIO_TAP: "Prueba de golpe (5 s)",
   PHOTO: "Foto del paño",
   PHYSICAL_CONFIRM: "Prueba física confirmada",
 };

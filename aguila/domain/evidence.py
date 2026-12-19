@@ -20,7 +20,7 @@ ALLOWED_EXTS = {"jpg", "wav"}
 
 def evaluate_photo_quality(
     image_bytes: bytes,
-    min_sharpness: float = 25.0,
+    min_sharpness: float = 60.0,
     min_brightness: float = 30.0,
     max_brightness: float = 245.0,
 ) -> PhotoQualityResult:
@@ -28,6 +28,8 @@ def evaluate_photo_quality(
     with Image.open(io.BytesIO(image_bytes)) as img:
         normalized = ImageOps.exif_transpose(img)
         gray = normalized.convert("L")
+        gray.thumbnail((640, 640), Image.Resampling.BILINEAR)
+        width, height = gray.size
         arr = np.asarray(gray, dtype=np.float64)
 
     brightness = float(np.mean(arr))
@@ -44,19 +46,29 @@ def evaluate_photo_quality(
         sharpness = float(np.var(laplacian))
 
     issues: list[str] = []
-    if sharpness < min_sharpness:
+    if min(width, height) < 240 or max(width, height) < 320:
+        issues.append("Resolución insuficiente; acerca el celular y repite la captura.")
+    # Misma heurística direccional que el cliente, sobre la escala de análisis.
+    if arr.shape[0] >= 3 and arr.shape[1] >= 3:
+        center = arr[1:-1, 1:-1]
+        gx = float(np.mean((arr[1:-1, 2:] - center) ** 2))
+        gy = float(np.mean((arr[2:, 1:-1] - center) ** 2))
+        ratio = min(gx, gy) / max(gx, gy) if max(gx, gy) > 1e-6 else 1.0
+        if ratio < 0.25 and min(gx, gy) < 10 and sharpness < 160:
+            issues.append("Foto movida; estabiliza el celular y repite la captura.")
+    if sharpness < max(60.0, min_sharpness):
         issues.append(
-            f"Foto con baja nitidez ({sharpness:.1f} < {min_sharpness:.1f}); "
+            f"Foto con baja nitidez ({sharpness:.1f} < {max(60.0, min_sharpness):.1f}); "
             "estabiliza el celular antes de continuar."
         )
-    if brightness < min_brightness:
+    if brightness < min_brightness or float(np.mean(arr <= 5)) >= 0.7:
         issues.append(
-            f"Foto subexpuesta ({brightness:.1f} < {min_brightness:.1f}); "
+            f"Foto subexpuesta (brillo medio {brightness:.1f} o zonas oscuras dominantes); "
             "mejora la iluminación o usa flash."
         )
-    if brightness > max_brightness:
+    if brightness > max_brightness or float(np.mean(arr >= 250)) >= 0.7:
         issues.append(
-            f"Foto sobreexpuesta ({brightness:.1f} > {max_brightness:.1f}); "
+            f"Foto sobreexpuesta (brillo medio {brightness:.1f} o zonas saturadas dominantes); "
             "evita reflejo directo."
         )
 

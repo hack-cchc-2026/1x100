@@ -5,11 +5,11 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 OLLAMA_URL = os.getenv("AGUILA_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 NODE_TOKEN = os.getenv("AGUILA_INFERENCE_TOKEN", "").strip()
@@ -72,9 +72,14 @@ def _decode_audio_16k(path: Path) -> Any:
     return np.concatenate(chunks).astype(np.float32, copy=False)
 
 
+class ChatMessage(BaseModel):
+    role: Literal["system", "user", "assistant"]
+    content: str
+    images: list[str] | None = Field(default=None, max_length=1)
+
 class ChatRequest(BaseModel):
     model: str = "gemma4:e2b"
-    messages: list[dict[str, str]]
+    messages: list[ChatMessage]
     format: dict[str, Any] | str | None = None
     think: bool | None = None
 
@@ -166,7 +171,7 @@ async def chat(
     _check_auth(authorization)
     payload: dict[str, Any] = {
         "model": body.model,
-        "messages": body.messages,
+        "messages": [message.model_dump(exclude_none=True) for message in body.messages],
         "stream": False,
         "keep_alive": "15m",
         "options": {"num_ctx": 4096, "temperature": 0.1},

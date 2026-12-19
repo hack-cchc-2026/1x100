@@ -1,0 +1,308 @@
+"""Regression tests for the distinction between usable evidence and conformity."""
+import io
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from aguila.backend.app import AppSettings, create_app
+from aguila.domain.evidence import evaluate_photo_quality
+
+
+def _jpeg(size=(320, 240), flat=False):
+    im = Image.new("RGB", size, (120, 120, 120))
+    if not flat:
+        draw = ImageDraw.Draw(im)
+        for x in range(0, size[0], 10):
+            for y in range(0, size[1], 10):
+                draw.rectangle((x, y, x+9, y+9), fill=(20,20,20) if (x+y)//10%2 else (230,230,230))
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _client(tmp_path, monkeypatch, remote=False):
+    monkeypatch.setenv("VLM_DRY_RUN", "false" if remote else "true")
+    if remote:
+        monkeypatch.setenv("AGUILA_INFERENCE_URL", "http://fake-node")
+        monkeypatch.setenv("AGUILA_VLM_MODEL", "team-selected-test-model")
+    return TestClient(create_app(AppSettings(development=True, db_path=tmp_path/"guard.db",
+        evidence_dir=tmp_path/"evidence", seed_on_startup=False)))
+
+
+def _control(client, step):
+    snap = client.post("/api/v1/sessions", json={"session_id":"ses_guard_test","unit_id":"D-101"}).json()
+    control = next(c for c in snap["controls"] if c["step_code"] == step)
+    return f"/api/v1/sessions/ses_guard_test/controls/{control['instance_id']}/evaluate"
+
+
+def _submit(client, url, op, **fields):
+    return client.post(url, data={"op_id":op,"outcome":"CONFORMANT",**fields},
+        files={"photo":("photo.jpg",_jpeg(),"image/jpeg")})
+
+
+def test_tiny_sharp_image_and_flat_are_rejected():
+    assert not evaluate_photo_quality(_jpeg((100, 100))).is_acceptable
+    assert not evaluate_photo_quality(_jpeg(flat=True)).is_acceptable
+    assert evaluate_photo_quality(_jpeg()).is_acceptable
+
+
+def test_technical_quality_never_implies_conformity(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    r = _submit(client, url, "op_guard_01")
+    assert r.status_code == 201
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    assert r.json()["conformity_blockers"]
+    assert r.json()["metrics"]["conformant_c"] == 0
+    r = _submit(client, url, "op_guard_02", physical_confirmed="true")
+    assert r.json()["control"]["control_state"] == "CONFORMANT"
+    assert r.json()["visual_assessment"]["source"] == "NOT_EVALUATED"
+
+
+def test_missing_bad_measurement_blocks_even_with_manual_attestation(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "DIFERENCIAL_Y_ROTULACION")
+    r = _submit(client, url, "op_guard_03", physical_confirmed="true")
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    r = _submit(client, url, "op_guard_04", physical_confirmed="true",
+                normative_inputs=json.dumps({"RIC-E03":{"aplica":True,"valores":{"sensibilidad_ma":99}}}))
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    assert any("RIC-E03" in b for b in r.json()["conformity_blockers"])
+
+
+def test_remote_uses_image_and_step_rules_but_abstains_for_wrong_object(tmp_path, monkeypatch):
+    # Simulated inference: verify that bytes and the real retrieved rule reach the node.
+    original = httpx.AsyncClient
+    def handle(request):
+        body = json.loads(request.content)
+        assert body["messages"][1]["images"][0]
+        context = json.loads(body["messages"][1]["content"])
+        assert any(r["rule_id"] == "CDT-SEL-01" for r in context["reglas_de_referencia"])
+        return httpx.Response(200, json={"message":{"content":json.dumps({
+            "status":"NOT_EVALUABLE","summary":"No se ve el sello.","rule_ids":["CDT-SEL-01"]
+        })}})
+    def fake_async_client(*args, **kwargs):
+        return original(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(httpx, "AsyncClient", fake_async_client)
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    r = _submit(client, url, "op_guard_05", physical_confirmed="true")
+    assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+
+
+def test_remote_missing_config_is_not_manual_approval(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch, remote=True)
+    # Create a second app after removing model selection.
+    monkeypatch.delenv("AGUILA_VLM_MODEL")
+    client = TestClient(create_app(AppSettings(development=True, db_path=tmp_path/"missing.db",
+        evidence_dir=tmp_path/"missing_ev", seed_on_startup=False)))
+    r = _submit(client, _control(client, "SELLO_SILICONA_TINA"), "op_guard_06", physical_confirmed="true")
+    assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+
+
+def test_rejected_photo_can_be_replaced_after_sync(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    r = client.post(url, data={"op_id":"op_guard_bad","outcome":"CONFORMANT","physical_confirmed":"true"},
+                    files={"photo":("blur.jpg",_jpeg(flat=True),"image/jpeg")})
+    assert r.status_code == 201
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    assert r.json()["photo_quality"]["is_acceptable"] is False
+    assert "PHOTO" not in r.json()["control"]["provided_evidence"]
+    assert _submit(client, url, "op_guard_retake", physical_confirmed="true").json()["control"]["control_state"] == "CONFORMANT"
+
+
+def test_fake_vision_result_with_invented_rule_cannot_approve(tmp_path, monkeypatch):
+    original = httpx.AsyncClient
+    def handle(request):
+        return httpx.Response(200, json={"message":{"content":json.dumps({
+            "status":"VISIBLE_NO_FINDING","summary":"Todo correcto","rule_ids":["INVENTADA"]
+        })}})
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **kw: original(transport=httpx.MockTransport(handle)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    r = _submit(client, _control(client, "SELLO_SILICONA_TINA"), "op_guard_07", physical_confirmed="true")
+    assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+
+
+def test_user_finding_with_bad_photo_keeps_record_pending(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    r = client.post(url, data={"op_id":"op_guard_finding","outcome":"OBSERVED","inspector_text":"Sello discontinuo."},
+                    files={"photo":("blur.jpg",_jpeg(flat=True),"image/jpeg")})
+    assert r.status_code == 201
+    assert r.json()["observation"]["evidence_pending"]
+    assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    assert "PHOTO" not in r.json()["control"]["provided_evidence"]
+
+
+def test_chat_photo_through_node_and_voice(tmp_path, monkeypatch):
+    """Only the final Ollama and Whisper calls are simulated."""
+    import base64
+    from scripts import inference_node
+
+    monkeypatch.setattr(inference_node, "NODE_TOKEN", "")
+    monkeypatch.setattr(inference_node, "OLLAMA_URL", "http://ollama-test")
+    original = httpx.AsyncClient
+    received = []
+
+    async def transport(request):
+        if request.url.path == "/transcribe":
+            return httpx.Response(200, json={"text": "¿Qué ves en la foto?"})
+        body = json.loads(request.content)
+        if request.url.host == "fake-node":
+            assert request.url.path == "/chat"
+            async with original(transport=httpx.ASGITransport(app=inference_node.app),
+                                base_url="http://node") as node:
+                return await node.post("/chat", json=body)
+        assert request.url.path == "/api/chat"
+        received.append(body)
+        if len(received) == 3:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"message": {"content": json.dumps({
+            "speech_reply": "Se aprecia una cuadrícula.", "action": "MARK_CONFORMANT",
+        })}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(transport)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    form = {"session_id": "ses_guard_test", "instance_id": url.split("/")[-2]}
+    for i in range(3):
+        im = Image.open(io.BytesIO(_jpeg()))
+        exif = Image.Exif()
+        exif[270] = "private metadata"
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", exif=exif)
+        files = {"photo": ("foto.jpg", buf.getvalue(), "image/jpeg")}
+        if i == 1:
+            files["audio"] = ("audio.webm", b"test", "audio/webm")
+        data = form if i == 1 else {**form, "transcript_text": "¿Qué ves en la foto?"}
+        result = client.post("/api/v1/agent/turn", data=data, files=files)
+        assert result.status_code == 200, result.text
+        reply = result.json()
+        assert reply["action"] == "NONE" and not reply["requires_confirmation"]
+        if i == 2:
+            assert reply["image_model"] is None and "No se pudo" in reply["speech_reply"]
+        else:
+            assert reply["image_model"] == "team-selected-test-model"
+            assert reply["engine"] == "REMOTE_LLM"
+        payload = received[i]
+        assert payload["model"] == "team-selected-test-model"
+        message = payload["messages"][1]
+        assert json.loads(message["content"])["estado_inspeccion"]["step_code"] == "SELLO_SILICONA_TINA"
+        assert len(message["images"]) == 1
+        clean = Image.open(io.BytesIO(base64.b64decode(message["images"][0])))
+        assert not clean.getexif() and clean.size == im.size
+
+
+def test_chat_photo_guards(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    form = {"session_id": "ses_guard_test", "instance_id": url.split("/")[-2], "transcript_text": "Foto"}
+
+    def send(photo, data):
+        return client.post("/api/v1/agent/turn", data=data, files={"photo": ("x.jpg", photo, "image/jpeg")})
+
+    assert send(_jpeg(), {**form, "instance_id": "incorrect"}).status_code == 422
+    assert send(_jpeg(flat=True), form).status_code == 422
+    assert send(b"bad", form).status_code == 422
+    assert send(b"x" * 153601, form).status_code == 413
+    client = _client(tmp_path, monkeypatch)
+    assert send(_jpeg(), form).status_code == 503
+
+
+def test_observed_photo_never_erases_human_finding(tmp_path, monkeypatch):
+    original = httpx.AsyncClient
+    calls = []
+
+    def handle(req):
+        calls.append(json.loads(req.content)["messages"][1]["images"])
+        return httpx.Response(503)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    r = client.post(url, data={"op_id": "op_observed_image", "outcome": "OBSERVED",
+                              "inspector_text": "Sello discontinuo."},
+                    files={"photo": ("sello.jpg", _jpeg(), "image/jpeg")})
+    assert r.status_code == 201 and len(calls) == 1
+    assert r.json()["visual_assessment"]["status"] == "NOT_EVALUABLE"
+    assert r.json()["observation"]["status"] == "OPEN"
+
+
+def test_chat_accepts_up_to_4_photos_scaled_768_and_rejects_5(tmp_path, monkeypatch):
+    import base64
+
+    original = httpx.AsyncClient
+    received = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        received.append(body)
+        return httpx.Response(200, json={"message": {"content": json.dumps({
+            "speech_reply": "Se observan las 3 fotos del control.", "action": "OPEN_FINDING",
+        })}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    form = {"session_id": "ses_guard_test", "instance_id": url.split("/")[-2], "transcript_text": "¿Qué ves?"}
+
+    big_im = Image.new("RGB", (1024, 768), (120, 120, 120))
+    draw = ImageDraw.Draw(big_im)
+    for x in range(0, 1024, 64):
+        for y in range(0, 768, 64):
+            draw.rectangle((x, y, x + 63, y + 63), fill=(30, 30, 30) if (x + y) // 64 % 2 else (220, 220, 220))
+    big_buf = io.BytesIO()
+    big_im.save(big_buf, format="JPEG", quality=75)
+    big = big_buf.getvalue()
+    assert len(big) <= 153600
+    files_3 = [("photos", (f"f{i}.jpg", big, "image/jpeg")) for i in range(3)]
+    res = client.post("/api/v1/agent/turn", data=form, files=files_3)
+    assert res.status_code == 200, res.text
+    reply = res.json()
+    assert reply["action"] == "NONE"
+    assert reply["image_model"] == "team-selected-test-model"
+    imgs = received[0]["messages"][1]["images"]
+    assert len(imgs) == 3
+    for enc in imgs:
+        im = Image.open(io.BytesIO(base64.b64decode(enc)))
+        assert max(im.size) <= 768
+
+    files_5 = [("photos", (f"f{i}.jpg", _jpeg(), "image/jpeg")) for i in range(5)]
+    res_5 = client.post("/api/v1/agent/turn", data=form, files=files_5)
+    assert res_5.status_code == 422
+
+
+def test_evaluate_stores_extra_photos_and_rejects_over_4(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    url = _control(client, "SELLO_SILICONA_TINA")
+    files = [
+        ("photo", ("p1.jpg", _jpeg(), "image/jpeg")),
+        ("extra_photos", ("p2.jpg", _jpeg((340, 240)), "image/jpeg")),
+        ("extra_photos", ("p3.jpg", _jpeg((360, 240)), "image/jpeg")),
+    ]
+    r = client.post(
+        url,
+        data={"op_id": "op_multi_01", "outcome": "OBSERVED", "inspector_text": "Sello cortado."},
+        files=files,
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    ev_urls = body["control"]["evidence_urls"]
+    assert "PHOTO" in ev_urls and "PHOTO_2" in ev_urls and "PHOTO_3" in ev_urls
+
+    too_many = [
+        ("photo", ("p1.jpg", _jpeg(), "image/jpeg")),
+        *[("extra_photos", (f"p{i}.jpg", _jpeg(), "image/jpeg")) for i in range(2, 6)],
+    ]
+    r_bad = client.post(
+        url,
+        data={"op_id": "op_multi_02", "outcome": "OBSERVED", "inspector_text": "Demasiadas."},
+        files=too_many,
+    )
+    assert r_bad.status_code == 422

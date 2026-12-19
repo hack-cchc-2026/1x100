@@ -34,8 +34,12 @@ export function analyzeGrayscaleQuality(
 ): PhotoQualityMetrics {
   const totalPixels = width * height;
   let sumB = 0;
+  let clippedDark = 0;
+  let clippedBright = 0;
   for (let i = 0; i < totalPixels; i++) {
     sumB += gray[i];
+    if (gray[i] <= 5) clippedDark++;
+    if (gray[i] >= 250) clippedBright++;
   }
   const brightness = totalPixels > 0 ? sumB / totalPixels : 0;
 
@@ -73,6 +77,9 @@ export function analyzeGrayscaleQuality(
   const motionRatio = maxG > 1e-6 ? minG / maxG : 1;
 
   const issues: string[] = [];
+  if (Math.min(width, height) < 240 || Math.max(width, height) < 320) {
+    issues.push("Resolución insuficiente; acerca el celular y repite la captura.");
+  }
   const isMotionBlurred =
     motionRatio < PHOTO_MOTION_BLUR_RATIO &&
     minG < PHOTO_MOTION_MIN_AXIS_GRADIENT &&
@@ -83,8 +90,8 @@ export function analyzeGrayscaleQuality(
   } else if (sharpness < PHOTO_MIN_SHARPNESS) {
     issues.push(`Baja nitidez (${sharpness.toFixed(1)} < ${PHOTO_MIN_SHARPNESS})`);
   }
-  if (brightness < 30) issues.push(`Muy oscura (${brightness.toFixed(1)} < 30)`);
-  if (brightness > 245) issues.push(`Sobreexpuesta (${brightness.toFixed(1)} > 245)`);
+  if (brightness < 30 || clippedDark / totalPixels >= 0.7) issues.push("Muy oscura o con zonas oscuras dominantes");
+  if (brightness > 245 || clippedBright / totalPixels >= 0.7) issues.push("Sobreexpuesta o con zonas saturadas dominantes");
 
   return {
     sharpness: Number(sharpness.toFixed(1)),
@@ -124,19 +131,25 @@ export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promi
   const qCtx = qCanvas.getContext("2d");
   if (!qCtx) throw new Error("Canvas de análisis no disponible.");
   qCtx.drawImage(canvas, 0, 0, qw, qh);
-  const { data } = qCtx.getImageData(0, 0, qw, qh);
   const gray = new Float32Array(qw * qh);
-  for (let i = 0; i < qw * qh; i++) {
-    gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-  }
-  const quality = analyzeGrayscaleQuality(gray, qw, qh);
 
   let blob: Blob | null = null;
   for (const qualityLevel of [0.8, 0.65, 0.5, 0.35]) {
     blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", qualityLevel));
     if (blob && blob.size <= maxBytes) break;
   }
-  if (!blob) throw new Error("No se pudo comprimir la fotografía.");
+  if (!blob || blob.size > maxBytes) throw new Error("No se pudo comprimir la fotografía al límite permitido.");
+  // Re-evaluar el JPEG real que enviamos; la compresión puede borrar detalle.
+  const compressed = await createImageBitmap(blob);
+  qCtx.clearRect(0, 0, qw, qh);
+  qCtx.drawImage(compressed, 0, 0, qw, qh);
+  compressed.close();
+  bitmap.close();
+  const actual = qCtx.getImageData(0, 0, qw, qh).data;
+  for (let i = 0; i < gray.length; i++) {
+    gray[i] = 0.299 * actual[i * 4] + 0.587 * actual[i * 4 + 1] + 0.114 * actual[i * 4 + 2];
+  }
+  const quality = analyzeGrayscaleQuality(gray, qw, qh);
 
   return {
     blob,

@@ -50,23 +50,23 @@ class DeterministicOfflineAnalyzer:
                 f"{step.title}: indicio acústico compatible con cerámica hueca "
                 "(sujeto a confirmación del inspector)."
             )
-            confirmed = True
-            confidence = 0.8
+            confirmed = False
+            confidence = 0.0
         elif inspector_note.strip():
             summary = f"{step.title}: {inspector_note.strip()}"
-            confirmed = True
-            confidence = 0.72
+            confirmed = False
+            confidence = 0.0
         else:
             summary = f"{step.title}: observación registrada para revisión humana."
-            confirmed = True
-            confidence = 0.65
+            confirmed = False
+            confidence = 0.0
 
         limitations = (
             "Evaluación ejecutada en modo offline determinista (VLM_DRY_RUN=true). "
-            "No se infieren defectos ocultos ni fallas eléctricas tras muro."
+            "No confirma defectos ni cumplimiento; el hallazgo informado requiere revisión humana."
         )
-        if photo_quality is not None and not photo_quality.is_acceptable:
-            limitations += " Advertencia: foto inicial con calidad subóptima."
+        if photo_quality is None or not photo_quality.is_acceptable:
+            limitations += " Advertencia: evidencia fotográfica ausente o insuficiente."
 
         return VlmFindingEvaluation(
             source="OFFLINE_DETERMINISTIC",
@@ -102,7 +102,7 @@ class DeterministicOfflineAnalyzer:
         return ClosureVerificationResult(
             source="OFFLINE_DETERMINISTIC",
             approved=True,
-            confidence=0.82,
+            confidence=0.0,
             notes=(
                 "Foto posterior aceptada técnicamente. NO acredita cierre automático: "
                 f"requiere decisión humana autorizada. {comparison_note}{detail}"

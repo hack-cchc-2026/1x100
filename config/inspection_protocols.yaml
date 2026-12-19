@@ -4,7 +4,7 @@ project_name: "Condominio Parque Los Boldos (ficticio, Hack 2026 CChC) — Recep
 globals:
   max_snapshot_bytes: 153600
   outbox_ttl_s: 120.0
-  min_sharpness_laplacian: 25.0
+  min_sharpness_laplacian: 60.0
   min_brightness: 30.0
   max_brightness: 245.0
   notified_channel_default: "Bandeja_Encargado_Obra"

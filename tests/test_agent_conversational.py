@@ -239,3 +239,63 @@ def test_agent_turn_includes_structured_reasoning_trace_and_latency(
         and "encargado" in s["detail"].lower()
         for s in close_steps
     )
+
+
+def test_agent_turn_propagates_tap_summary_dsp_to_context_and_trace(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import json as json_mod
+    import httpx
+
+    captured_payloads = []
+    original = httpx.AsyncClient
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json_mod.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "message": {
+                    "content": json_mod.dumps(
+                        {
+                            "speech_reply": "Indicio de energía baja compatible con sonido hueco según CDT-CER-01; confirma manualmente.",
+                            "action": "NONE",
+                        }
+                    )
+                }
+            },
+        )
+
+    monkeypatch.setenv("AGUILA_INFERENCE_URL", "http://fake-node")
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **kw: original(transport=httpx.MockTransport(handle)),
+    )
+    app = create_app(
+        AppSettings(
+            db_path=tmp_path / "agent_dsp.db",
+            evidence_dir=tmp_path / "ev",
+            development=True,
+            offline_mode=True,
+            seed_on_startup=False,
+        )
+    )
+    client = TestClient(app)
+    tap_summary = "comparacion=DIFFERENT; distancia=0.34; baja_frec=68%; centroide=740Hz"
+    res = client.post(
+        "/api/v1/agent/turn",
+        data={
+            "transcript_text": "Analiza el golpe acústico según CDT-CER-01",
+            "tap_comparison": "DIFFERENT",
+            "tap_summary": tap_summary,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["engine"] == "REMOTE_LLM"
+    assert any("golpe DSP" in s["detail"] for s in body["reasoning_steps"])
+    assert len(captured_payloads) == 1
+    user_ctx = json_mod.loads(captured_payloads[0]["messages"][1]["content"])
+    assert user_ctx["estado_inspeccion"]["tap_summary"] == tap_summary
+    assert "tap_summary" in captured_payloads[0]["messages"][0]["content"]

@@ -4,8 +4,8 @@ import { InspectorWorkspace } from "./components/InspectorWorkspace";
 import { ManagerWorkspace } from "./components/ManagerWorkspace";
 import { AppHeader, RoleGate, type AppRole } from "./components/RoleSelector";
 import { planInstanceId, type InspectionPlan } from "./lib/planRooms";
-import { compare } from "./lib/tapSpectrum";
-import { recordTap3Seconds, type TapCaptureResult } from "./lib/audioTap";
+import { compare, compareDistance } from "./lib/tapSpectrum";
+import { recordTap, type TapCaptureResult } from "./lib/audioTap";
 import {
   selectOfflineStore,
   enqueueOp,
@@ -33,6 +33,7 @@ import type {
 
 import type { Identity } from "./AccessGate";
 const ROLE_STORAGE_KEY = "aguila_role_v1";
+const MAX_PHOTOS_PER_CONTROL = 4;
 
 function readSavedRole(): AppRole | null {
   try {
@@ -83,9 +84,10 @@ export default function App({
   const [reasonText, setReasonText] = useState("");
   const [physicalConfirmed, setPhysicalConfirmed] = useState(false);
   const [tapCapture, setTapCapture] = useState<TapCaptureResult | null>(null);
-  const [photoCheck, setPhotoCheck] = useState<ClientPhotoCheck | null>(null);
+  const [photoChecks, setPhotoChecks] = useState<ClientPhotoCheck[]>([]);
   const [normativeInputs, setNormativeInputs] = useState<NormativeInputs>({});
   const [recording, setRecording] = useState(false);
+  const [recordingSecondsLeft, setRecordingSecondsLeft] = useState<number | null>(null);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const syncingRef = useRef(false);
 
@@ -100,9 +102,15 @@ export default function App({
     [ops]
   );
 
+  const photoSequence = useRef(0);
+
   function resetCaptureDraft() {
+    photoSequence.current++;
     setTapCapture(null);
-    setPhotoCheck(null);
+    setPhotoChecks((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
     setInspectorText("");
     setReasonText("");
     setPhysicalConfirmed(false);
@@ -192,6 +200,7 @@ export default function App({
     try {
       const queue = await listOps();
       let synced = 0;
+      let reviewMessage = "";
       const blocked = new Set<string>();
       for (const op of queue) {
         if (op.sync_state === "CONFLICT") blocked.add(op.session_id);
@@ -219,6 +228,11 @@ export default function App({
             }
             if (op.audio_blob) fd.append("audio", op.audio_blob, "tap.wav");
             if (op.photo_blob) fd.append("photo", op.photo_blob, "evidence.jpg");
+            if (op.extra_photo_blobs?.length) {
+              op.extra_photo_blobs.forEach((blob, idx) => {
+                fd.append("extra_photos", blob, `evidence_${idx + 2}.jpg`);
+              });
+            }
             const r = await fetch(
               `/api/v1/sessions/${op.session_id}/controls/${op.instance_id}/evaluate`,
               { method: "POST", body: fd }
@@ -232,7 +246,15 @@ export default function App({
               );
               continue;
             }
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const evaluation = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(evaluation.agent_message || evaluation.detail || `HTTP ${r.status}`);
+            if (evaluation.control?.control_state === "INCOMPLETE" && evaluation.agent_message) {
+              reviewMessage = evaluation.agent_message;
+            } else if (evaluation.control?.control_state === "OBSERVED" && evaluation.visual_assessment) {
+              const visual = evaluation.visual_assessment;
+              const label = visual.source === "LIVE_VLM" ? "Revisión visual" : "Sin análisis visual";
+              reviewMessage ||= `Hallazgo registrado. ${label}: ${visual.summary}`;
+            }
             const resSnap = await fetch(`/api/v1/sessions/${op.session_id}`);
             if (resSnap.ok) {
               const snap = (await resSnap.json()) as SessionSnapshot;
@@ -276,8 +298,8 @@ export default function App({
         setBanner({kind:"warn", text:"Hay registros sin sincronizar. Verifica la sesión y reintenta."});
       } else if (synced > 0) {
         setBanner({
-          kind: "ok",
-          text: `Sincronización lista: ${synced} registro(s) enviado(s).`,
+          kind: reviewMessage ? "warn" : "ok",
+          text: reviewMessage || `Sincronización lista: ${synced} registro(s) enviado(s).`,
         });
         loadInbox();
       }
@@ -513,10 +535,19 @@ export default function App({
     if (recording || !session || !activeCtrl) return;
     const ctrl = activeCtrl;
     const provided = new Set(ctrl.provided_evidence);
+    const acceptablePhotos = photoChecks.filter((p) => p.isAcceptable);
     if (tapCapture) provided.add("AUDIO_TAP");
-    if (photoCheck?.isAcceptable) provided.add("PHOTO");
+    if (acceptablePhotos.length > 0) provided.add("PHOTO");
     if (physicalConfirmed) provided.add("PHYSICAL_CONFIRM");
 
+    if (outcome === "CONFORMANT" && photoChecks.some((p) => !p.isAcceptable)) {
+      setBanner({kind: "warn", text: "Hay fotos insuficientes. Elimínalas o repítelas antes de marcar Conforme."});
+      return;
+    }
+    if (outcome === "CONFORMANT" && ctrl.required_evidence.includes("PHOTO") && !physicalConfirmed) {
+      setBanner({kind: "warn", text: "Confirma personalmente la revisión del control antes de marcar Conforme."});
+      return;
+    }
     const missing = ctrl.required_evidence.filter((e) => !provided.has(e));
     let effective = outcome;
     let msg = "Paso guardado en el equipo.";
@@ -556,6 +587,18 @@ export default function App({
           ? ctrl.normative_checks ?? []
           : evaluateStep(normDefs, normativeInputs);
 
+    if (outcome === "CONFORMANT" && localNormChecks.some((r) =>
+      r.outcome === "NO_CUMPLE" || (r.outcome !== "NO_APLICA" && r.measures.some((m) => m.ok !== true))
+    )) {
+      setBanner({kind: "warn", text: "Hay mediciones pendientes o fuera de requisito. Corrige o registra el hallazgo."});
+      return;
+    }
+    // No mostrar conformidad definitiva hasta el recálculo del servidor.
+    const awaitingSync = effective === "CONFORMANT";
+    if (awaitingSync) {
+      effective = "INCOMPLETE";
+      msg = "Revisión personal guardada. El control queda pendiente de validación al sincronizar.";
+    }
     const updatedControls = session.controls.map((c) =>
       c.instance_id === ctrl.instance_id
         ? {
@@ -606,20 +649,27 @@ export default function App({
         } : {}),
       },
       audio_blob: tapCapture?.wavBlob,
-      photo_blob: photoCheck?.isAcceptable ? photoCheck.blob : undefined,
+      photo_blob: acceptablePhotos[0]?.blob,
+      extra_photo_blobs: acceptablePhotos.length > 1 ? acceptablePhotos.slice(1).map((p) => p.blob) : undefined,
       captured_at_local: nowIso,
       sync_state: "PENDING",
     });
 
     setSession(updatedSnap);
-    setSelectedInstanceId(null);
+    // Permitir continuar recorriendo la obra sin señal aunque lo capturado
+    // permanezca pendiente de validación del servidor.
+    const nextDraft = awaitingSync ? updatedControls.find((c) =>
+      c.instance_id !== ctrl.instance_id && c.control_state === "PENDING"
+    ) : undefined;
+    setSelectedInstanceId(nextDraft?.instance_id ?? null);
     setOps(await listOps());
     resetCaptureDraft();
     setBanner({
       kind: effective === "INCOMPLETE" ? "warn" : "ok",
       text: msg,
     });
-    if (rec.next) speakSpanish(rec.next.voice_prompt);
+    const nextPrompt = nextDraft ?? rec.next;
+    if (nextPrompt) speakSpanish(nextPrompt.voice_prompt);
     if (navigator.onLine) syncOutbox();
   }
 
@@ -650,6 +700,11 @@ export default function App({
   const currentKey = useRef(referenceKey);
   useEffect(() => {
     currentKey.current = referenceKey;
+    photoSequence.current++;
+    setPhotoChecks((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
     setTapCapture(null);
     try {
       const saved = localStorage.getItem(referenceKey);
@@ -665,9 +720,10 @@ export default function App({
     if (calibrate && !window.confirm("¿La correcta instalación de esta pieza ya fue verificada? Usa el mismo material y soporte que vas a inspeccionar.")) return;
     stopSpeaking();
     setRecording(true);
+    setRecordingSecondsLeft(5);
     setTapCapture(null);
     try {
-      const res = await recordTap3Seconds();
+      const res = await recordTap((sec) => setRecordingSecondsLeft(sec));
       if (currentKey.current !== referenceKey) return;
       if (calibrate) {
         const item = {key: referenceKey, id: makeId("ref"), profile: res.profile, rate: res.rate};
@@ -677,13 +733,14 @@ export default function App({
         return;
       }
       const baseline = reference?.key === referenceKey && reference.rate === res.rate ? reference : null;
+      const distance = baseline ? compareDistance(baseline.profile, res.profile) : undefined;
       const comparison = baseline ? compare(baseline.profile, res.profile) : "NO_REFERENCE";
       const message = {
         SIMILAR: "Sonido similar a la referencia. Confirma el resultado de la inspección.",
         DIFFERENT: "Sonido distinto. Repite la medición y revisa la pieza antes de informar.",
         NO_REFERENCE: "Audio capturado sin comparación. Calibra y vuelve a grabar para comparar."
       }[comparison];
-      setTapCapture({...res, comparison, referenceId: baseline?.id, message});
+      setTapCapture({...res, comparison, referenceId: baseline?.id, distance, message});
       setBanner({kind:comparison === "SIMILAR" ? "info" : "warn", text:message});
     } catch (error) {
       setBanner({kind:"warn", text: error instanceof DOMException
@@ -691,24 +748,56 @@ export default function App({
         : error instanceof Error ? error.message : "Captura interrumpida. Reintenta."});
     } finally {
       setRecording(false);
+      setRecordingSecondsLeft(null);
     }
   }
 
+  function handleRemovePhoto(index: number) {
+    photoSequence.current++;
+    setPhotoChecks((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
   async function handlePhotoPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selected = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (selected.length === 0) return;
+    const remaining = MAX_PHOTOS_PER_CONTROL - photoChecks.length;
+    if (remaining <= 0) {
+      setBanner({
+        kind: "warn",
+        text: `Máximo ${MAX_PHOTOS_PER_CONTROL} fotos por control. Elimina una para agregar otra.`,
+      });
+      return;
+    }
+    const batch = selected.slice(0, remaining);
+    const sequence = ++photoSequence.current;
     try {
-      const check = await processAndCheckPhoto(file);
-      setPhotoCheck(check);
-      if (!check.isAcceptable) {
+      const processed: ClientPhotoCheck[] = [];
+      for (const file of batch) {
+        const check = await processAndCheckPhoto(file);
+        if (sequence !== photoSequence.current) {
+          URL.revokeObjectURL(check.previewUrl);
+          processed.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+          return;
+        }
+        processed.push(check);
+      }
+      setPhotoChecks((prev) => [...prev, ...processed].slice(0, MAX_PHOTOS_PER_CONTROL));
+      const bad = processed.find((p) => !p.isAcceptable);
+      if (bad) {
         setBanner({
           kind: "warn",
-          text: `Foto insuficiente: ${formatPhotoIssues(check.issues)}.`,
+          text: `Foto insuficiente: ${formatPhotoIssues(bad.issues)}.`,
         });
       } else {
+        const last = processed[processed.length - 1];
         setBanner({
           kind: "ok",
-          text: `Foto lista (${Math.round(check.sizeBytes / 1024)} KB · buena nitidez).`,
+          text: `${processed.length > 1 ? `${processed.length} fotos listas` : "Foto lista"} (${Math.round(last.sizeBytes / 1024)} KB · buena nitidez).`,
         });
       }
     } catch {
@@ -716,8 +805,6 @@ export default function App({
         kind: "danger",
         text: "No se pudo procesar la foto. Intenta tomarla nuevamente.",
       });
-    } finally {
-      e.target.value = "";
     }
   }
 
@@ -940,8 +1027,10 @@ export default function App({
             reasonText={reasonText}
             physicalConfirmed={physicalConfirmed}
             tapCapture={tapCapture}
-            photoCheck={photoCheck}
+            photoChecks={photoChecks}
+            maxPhotos={MAX_PHOTOS_PER_CONTROL}
             recording={recording}
+            recordingSecondsLeft={recordingSecondsLeft}
             normativeInputs={normativeInputs}
             onNormativeInputsChange={setNormativeInputs}
             onUnitIdChange={setUnitId}
@@ -966,6 +1055,7 @@ export default function App({
             referenceReady={reference?.key === referenceKey && !!reference}
             onRecordTap={handleTapRecord}
             onPhotoPick={handlePhotoPick}
+            onRemovePhoto={handleRemovePhoto}
             onPhysicalConfirmChange={setPhysicalConfirmed}
             onInspectorTextChange={setInspectorText}
             onReasonTextChange={setReasonText}

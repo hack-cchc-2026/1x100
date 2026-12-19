@@ -16,7 +16,7 @@ function createTileGrid(width, height) {
 }
 
 test('accepts sharp synthetic tile grid with isotropic gradients', () => {
-  const res = analyzeGrayscaleQuality(createTileGrid(160, 120), 160, 120)
+  const res = analyzeGrayscaleQuality(createTileGrid(320, 240), 320, 240)
   assert.equal(res.isAcceptable, true)
   assert.equal(res.issues.length, 0)
   assert.ok(res.sharpness >= 60, `expected sharpness >= 60, got ${res.sharpness}`)
@@ -70,8 +70,8 @@ test('rejects dark and overexposed frames', () => {
 })
 
 test('accepts sharp high-contrast single-axis architectural detail', () => {
-  const width = 160
-  const height = 120
+  const width = 320
+  const height = 240
   const gray = new Float32Array(width * height)
   for (let y = 0; y < height; y++) {
     const val = y % 12 < 6 ? 195 : 85
@@ -83,4 +83,11 @@ test('accepts sharp high-contrast single-axis architectural detail', () => {
   assert.ok(res.sharpness >= 160, `expected sharpness >= 160, got ${res.sharpness}`)
   assert.equal(res.isAcceptable, true)
   assert.equal(res.issues.length, 0)
+})
+
+
+test('rejects tiny sharp images: detail cannot be established', () => {
+  const res = analyzeGrayscaleQuality(createTileGrid(160, 120), 160, 120)
+  assert.equal(res.isAcceptable, false)
+  assert.ok(res.issues.some(msg => msg.includes('Resolución insuficiente')))
 })

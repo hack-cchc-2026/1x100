@@ -1,7 +1,7 @@
 import { PlanImport } from "./PlanImport";
 import { NormativeCheckPanel } from "./NormativeCheckPanel";
 import type { InspectionPlan } from "../lib/planRooms";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
@@ -88,8 +88,10 @@ interface InspectorWorkspaceProps {
   reasonText: string;
   physicalConfirmed: boolean;
   tapCapture: TapCaptureResult | null;
-  photoCheck: ClientPhotoCheck | null;
+  photoChecks: ClientPhotoCheck[];
+  maxPhotos: number;
   recording: boolean;
+  recordingSecondsLeft: number | null;
   normativeInputs: NormativeInputs;
   onNormativeInputsChange: (next: NormativeInputs) => void;
   onUnitIdChange: (v: string) => void;
@@ -104,6 +106,7 @@ interface InspectorWorkspaceProps {
   onRecordTap: (reference: boolean) => void;
   referenceReady: boolean;
   onPhotoPick: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onRemovePhoto: (index: number) => void;
   onPhysicalConfirmChange: (checked: boolean) => void;
   onInspectorTextChange: (v: string) => void;
   onReasonTextChange: (v: string) => void;
@@ -133,8 +136,10 @@ export function InspectorWorkspace({
   reasonText,
   physicalConfirmed,
   tapCapture,
-  photoCheck,
+  photoChecks,
+  maxPhotos,
   recording,
+  recordingSecondsLeft,
   normativeInputs,
   onNormativeInputsChange,
   onUnitIdChange,
@@ -149,6 +154,7 @@ export function InspectorWorkspace({
   onRecordTap,
   referenceReady,
   onPhotoPick,
+  onRemovePhoto,
   onPhysicalConfirmChange,
   onInspectorTextChange,
   onReasonTextChange,
@@ -175,6 +181,8 @@ export function InspectorWorkspace({
   const [copilotSafetyNotice, setCopilotSafetyNotice] = useState<string | null>(null);
   const [copilotNormNotice, setCopilotNormNotice] = useState<string | null>(null);
   const [copilotResume, setCopilotResume] = useState<string | null>(null);
+  const [attachPhoto, setAttachPhoto] = useState(false);
+  const [imageModel, setImageModel] = useState<string | null>(null);
   const [copilotEngine, setCopilotEngine] = useState<string | null>(null);
   const [copilotTrace, setCopilotTrace] = useState<AgentTraceStep[]>([]);
   const [copilotLatencyMs, setCopilotLatencyMs] = useState<number | null>(null);
@@ -234,7 +242,29 @@ export function InspectorWorkspace({
     onInspectorTextChange(trimmed ? `${trimmed}. ${chip}` : chip);
   }
 
+  const acceptablePhotos = useMemo(
+    () => photoChecks.filter((p) => p.isAcceptable),
+    [photoChecks]
+  );
+
+  // A retake or a different control invalidates both delayed voice callbacks and replies.
+  const turnVersion = useMemo(() => Symbol(), [
+    session?.session.session_id, activeCtrl?.instance_id, photoChecks,
+  ]);
+  const captureVersion = useRef<symbol | null>(turnVersion);
+  useEffect(() => {
+    captureVersion.current = turnVersion;
+    setAttachPhoto(false);
+    setAsking(false);
+    clearCopilotTurn();
+    return () => {
+      captureVersion.current = null;
+      agentAbortRef.current?.abort();
+    };
+  }, [turnVersion]);
+
   function clearCopilotTurn() {
+    setImageModel(null);
     setPendingVoiceOutcome(null);
     setCopilotReply(null);
     setCopilotCitations([]);
@@ -265,6 +295,7 @@ export function InspectorWorkspace({
     requires_confirmation?: boolean;
     resume_prompt?: string | null;
     engine?: string;
+    image_model?: string | null;
     safety_notice?: string | null;
     aviso_normativo?: string | null;
     reasoning_steps?: AgentTraceStep[];
@@ -276,6 +307,7 @@ export function InspectorWorkspace({
     setCopilotNormNotice(data.aviso_normativo ?? null);
     setCopilotResume(data.resume_prompt ?? null);
     setCopilotEngine(data.engine ?? null);
+    setImageModel(data.image_model ?? null);
     setCopilotTrace(Array.isArray(data.reasoning_steps) ? data.reasoning_steps : []);
     setCopilotLatencyMs(typeof data.latency_ms === "number" ? data.latency_ms : null);
     onSpeakPrompt(data.speech_reply);
@@ -309,11 +341,19 @@ export function InspectorWorkspace({
   async function sendAgentTurn({
     text,
     audioBlob,
+    withPhoto = attachPhoto,
   }: {
     text?: string;
     audioBlob?: Blob;
+    withPhoto?: boolean;
   }): Promise<boolean> {
+    if (turnVersion !== captureVersion.current) return true;
     if (!session || !activeCtrl || !online) return false;
+    const captures = withPhoto ? acceptablePhotos : [];
+    const hasCapture = captures.length > 0;
+    setImageModel(null);
+    setCopilotEngine(null);
+    setCopilotReply(null);
     setAsking(true);
     setPendingVoiceOutcome(null);
     setCopilotTrace([]);
@@ -321,17 +361,40 @@ export function InspectorWorkspace({
     agentAbortRef.current?.abort();
     const controller = new AbortController();
     agentAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+    const timeoutId = window.setTimeout(
+      () => controller.abort(),
+      captures.length > 1 ? 60000 : hasCapture ? 52000 : 39000
+    );
     try {
       const fd = new FormData();
       fd.append("session_id", session.session.session_id);
       fd.append("instance_id", activeCtrl.instance_id);
       fd.append(
         "photo_status",
-        photoCheck ? (photoCheck.isAcceptable ? "OK" : "REJECTED") : "MISSING"
+        photoChecks.length === 0
+          ? "MISSING"
+          : acceptablePhotos.length > 0
+            ? "OK"
+            : "REJECTED"
       );
       fd.append("tap_comparison", tapCapture?.comparison ?? "NONE");
+      if (tapCapture) {
+        const parts = [`comparacion=${tapCapture.comparison ?? "NO_REFERENCE"}`];
+        if (typeof tapCapture.distance === "number") {
+          parts.push(`distancia=${tapCapture.distance.toFixed(2)}`);
+        }
+        if (typeof tapCapture.lowBandRatio === "number") {
+          parts.push(`baja_frec=${Math.round(tapCapture.lowBandRatio * 100)}%`);
+        }
+        if (typeof tapCapture.centroidHz === "number") {
+          parts.push(`centroide=${Math.round(tapCapture.centroidHz)}Hz`);
+        }
+        fd.append("tap_summary", parts.join("; "));
+      }
       if (text) fd.append("transcript_text", text);
+      captures.forEach((p, idx) => {
+        fd.append("photos", p.blob, `control-${idx + 1}.jpg`);
+      });
       if (audioBlob) fd.append("audio", audioBlob, "voice.webm");
 
       const res = await fetch("/api/v1/agent/turn", {
@@ -339,22 +402,38 @@ export function InspectorWorkspace({
         body: fd,
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        throw new Error(typeof error?.detail === "string" ? error.detail : "");
+      }
       const data = await res.json();
+      if (controller.signal.aborted || controller !== agentAbortRef.current) return true;
+      if (hasCapture && !data.image_model) {
+        setCopilotReply("Sin análisis visual. Reintenta o continúa con la inspección manual.");
+        return true;
+      }
       applyAgentResponse(data);
       return true;
-    } catch {
+    } catch (error) {
+      if (controller !== agentAbortRef.current || turnVersion !== captureVersion.current) return true;
+      if (hasCapture) {
+        setCopilotReply(error instanceof Error && error.message && !controller.signal.aborted
+          ? "Sin análisis visual. " + error.message
+          : "Sin respuesta visual. Reintenta o revisa la foto manualmente.");
+        return true;
+      }
       return false;
     } finally {
       window.clearTimeout(timeoutId);
       if (agentAbortRef.current === controller) {
         agentAbortRef.current = null;
+        setAsking(false);
       }
-      setAsking(false);
     }
   }
 
   function runLocalVoiceRouter(transcript: string) {
+    setImageModel(null);
     if (!activeCtrl) return;
     const setOfflineTrace = (detail: string, status: "ok" | "warn" | "info" = "ok") => {
       setCopilotEngine("LOCAL_OFFLINE");
@@ -543,12 +622,12 @@ export function InspectorWorkspace({
     startSpeechRecognitionFallback();
   }
 
-  async function handleQuickNormQuery(query: string) {
+  async function handleQuickNormQuery(query: string, withPhoto = attachPhoto) {
     if (!activeCtrl) return;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
-    const ok = await sendAgentTurn({ text: query });
+    const ok = await sendAgentTurn({ text: query, withPhoto });
     if (!ok) {
       setCopilotReply(
         "Sin conexión para consultar el catálogo normativo ahora. Sigue la referencia CDT visible en la tarjeta."
@@ -748,7 +827,7 @@ export function InspectorWorkspace({
                   const catMeta = getTaskCategory(activeCtrl);
                   const providedSet = new Set(activeCtrl.provided_evidence);
                   if (tapCapture) providedSet.add("AUDIO_TAP");
-                  if (photoCheck?.isAcceptable) providedSet.add("PHOTO");
+                  if (acceptablePhotos.length > 0) providedSet.add("PHOTO");
                   if (physicalConfirmed) providedSet.add("PHYSICAL_CONFIRM");
                   const allRequiredDone = activeCtrl.required_evidence.every((ev) =>
                     providedSet.has(ev)
@@ -758,10 +837,11 @@ export function InspectorWorkspace({
                     text: string;
                     canPrepareFinding?: boolean;
                   } | null = null;
-                  if (photoCheck && !photoCheck.isAcceptable) {
+                  const rejectedPhoto = photoChecks.find((p) => !p.isAcceptable);
+                  if (rejectedPhoto) {
                     proactive = {
                       kind: "warn",
-                      text: `Detecté un problema en la foto: ${formatPhotoIssues(photoCheck.issues)}. Repítela antes de cerrar este paso.`,
+                      text: `Detecté un problema en una foto: ${formatPhotoIssues(rejectedPhoto.issues)}. Elimínala o repítela antes de cerrar este paso.`,
                     };
                   } else if (tapCapture?.comparison === "DIFFERENT") {
                     proactive = {
@@ -777,7 +857,7 @@ export function InspectorWorkspace({
                   } else if (allRequiredDone) {
                     proactive = {
                       kind: "ok",
-                      text: "Evidencia completa para este paso. Ya puedes marcar Conforme o registrar un Hallazgo.",
+                      text: "Evidencia capturada. Confirma la revisión personal y completa las mediciones aplicables antes de marcar Conforme.",
                     };
                   }
 
@@ -848,7 +928,7 @@ export function InspectorWorkspace({
                       <div className="capture-stack">
                         {activeCtrl.required_evidence.includes("AUDIO_TAP") && (
                           <div>
-                            <p className="muted-text">Usa la misma herramienta, distancia y tipo de baldosa. Da tres golpes separados en tres segundos.</p>
+                            <p className="muted-text">Usa la misma herramienta y superficie. Da entre 3 y 5 golpes firmes y separados en 5 segundos.</p>
                             <button type="button" className="capture-tile" disabled={recording}
                               onClick={() => onRecordTap(true)}>
                               {referenceReady ? "Recalibrar referencia de este control" : "Calibrar con baldosa verificada"}
@@ -873,22 +953,33 @@ export function InspectorWorkspace({
                               <span className="capture-tile-text">
                                 <span className="capture-tile-title">
                                   {recording
-                                    ? "Grabando golpe (3 s)..."
+                                    ? `Grabando golpes (${recordingSecondsLeft ?? 5} s)...`
                                     : tapCapture
-                                      ? "Repetir prueba de golpe"
-                                      : "Grabar golpe de cerámica (3 s)"}
+                                      ? "Repetir prueba de golpe (5 s)"
+                                      : "Grabar golpe de cerámica (5 s)"}
                                 </span>
                                 <span className="capture-tile-sub" aria-live="polite">
                                   {tapCapture
                                     ? tapCapture.message
                                     : "Mantén el celular cerca y usa la herramienta para golpear."}
                                 </span>
+                                {tapCapture && typeof tapCapture.lowBandRatio === "number" && (
+                                  <span className="tap-telemetry-line">
+                                    {typeof tapCapture.distance === "number"
+                                      ? `DIST ${tapCapture.distance.toFixed(2)} · `
+                                      : ""}
+                                    BAJA {Math.round(tapCapture.lowBandRatio * 100)}%
+                                    {typeof tapCapture.centroidHz === "number"
+                                      ? ` · ${Math.round(tapCapture.centroidHz)} HZ`
+                                      : ""}
+                                  </span>
+                                )}
                               </span>
                             </button>
                           </div>
                         )}
 
-                        {activeCtrl.required_evidence.includes("PHYSICAL_CONFIRM") && (
+                        {(activeCtrl.required_evidence.includes("PHYSICAL_CONFIRM") || activeCtrl.required_evidence.includes("PHOTO")) && (
                           <label
                             className={`capture-tile ${physicalConfirmed ? "done" : ""}`}
                             htmlFor="chk-physical-confirm"
@@ -909,12 +1000,12 @@ export function InspectorWorkspace({
                             </span>
                             <span className="capture-tile-text">
                               <span className="capture-tile-title">
-                                Confirmo prueba física realizada
+                                Confirmo la revisión personal del control
                               </span>
                               <span className="capture-tile-sub">
                                 {physicalConfirmed
                                   ? "Confirmación lista para este paso."
-                                  : "Toca aquí después de realizar la prueba física."}
+                                  : "Toca aquí solo después de verificar el elemento, las pruebas y los criterios aplicables."}
                               </span>
                             </span>
                           </label>
@@ -925,18 +1016,19 @@ export function InspectorWorkspace({
                             id="inp-step-photo"
                             type="file"
                             accept="image/*"
+                            multiple
                             capture="environment"
                             className="sr-only"
                             onChange={onPhotoPick}
                           />
-                          {!photoCheck ? (
+                          {photoChecks.length === 0 ? (
                             <label className="capture-tile" htmlFor="inp-step-photo">
                               <span className="capture-tile-icon" aria-hidden="true">
                                 <Camera size={22} />
                               </span>
                               <span className="capture-tile-text">
                                 <span className="capture-tile-title">
-                                  Tomar foto del paño
+                                  Tomar foto del paño (hasta {maxPhotos})
                                 </span>
                                 <span className="capture-tile-sub" aria-live="polite">
                                   Usa buena luz y encuadra toda la zona.
@@ -944,35 +1036,54 @@ export function InspectorWorkspace({
                               </span>
                             </label>
                           ) : (
-                            <div className={`photo-evidence-frame ${photoCheck.isAcceptable ? "ok" : "warn"}`}>
-                              <div className="photo-evidence-media">
-                                <img
-                                  src={photoCheck.previewUrl}
-                                  alt={`${activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}, ${activeCtrl.title}, captura actual`}
-                                />
-                                <label htmlFor="inp-step-photo" className="photo-retake-btn">
-                                  <Camera size={14} aria-hidden="true" />
-                                  Repetir
+                            <div className="photo-multi-wrap">
+                              <div className={`photo-evidence-grid ${photoChecks.length === 1 ? "single" : "multi"}`}>
+                                {photoChecks.map((p, idx) => (
+                                  <div
+                                    key={`${p.previewUrl}-${idx}`}
+                                    className={`photo-evidence-frame ${p.isAcceptable ? "ok" : "warn"}`}
+                                  >
+                                    <div className="photo-evidence-media">
+                                      <img
+                                        src={p.previewUrl}
+                                        alt={`${activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}, ${activeCtrl.title}, captura ${idx + 1}`}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="photo-remove-btn"
+                                        onClick={() => onRemovePhoto(idx)}
+                                        aria-label={`Eliminar foto ${idx + 1}`}
+                                      >
+                                        ×
+                                      </button>
+                                    </div>
+                                    <div
+                                      className={`photo-telemetry-bar ${p.isAcceptable ? "ok" : "warn"}`}
+                                      aria-live="polite"
+                                    >
+                                      {p.isAcceptable ? (
+                                        <>
+                                          <span>
+                                            NIT {p.sharpness} · {Math.round(p.sizeBytes / 1024)} KB
+                                          </span>
+                                          <strong>OK</strong>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span>{formatPhotoIssues(p.issues)}</span>
+                                          <strong>REPETIR</strong>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                              {photoChecks.length < maxPhotos && (
+                                <label htmlFor="inp-step-photo" className="photo-add-more-btn">
+                                  <Camera size={15} aria-hidden="true" />
+                                  Agregar otra foto ({photoChecks.length}/{maxPhotos})
                                 </label>
-                              </div>
-                              <div
-                                className={`photo-telemetry-bar ${photoCheck.isAcceptable ? "ok" : "warn"}`}
-                                aria-live="polite"
-                              >
-                                {photoCheck.isAcceptable ? (
-                                  <>
-                                    <span>
-                                      640PX · NIT {photoCheck.sharpness} · {Math.round(photoCheck.sizeBytes / 1024)} KB
-                                    </span>
-                                    <strong>OK</strong>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span>{formatPhotoIssues(photoCheck.issues)}</span>
-                                    <strong>REPETIR</strong>
-                                  </>
-                                )}
-                              </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1098,7 +1209,7 @@ export function InspectorWorkspace({
                               type="button"
                               className="norm-query-btn"
                               disabled={asking || !online}
-                              onClick={() => void handleQuickNormQuery(q)}
+                              onClick={() => void handleQuickNormQuery(q, false)}
                             >
                               <span className="norm-query-text">{q}</span>
                               <span className="norm-query-tag">
@@ -1108,6 +1219,62 @@ export function InspectorWorkspace({
                             </button>
                           ))}
                         </div>
+                        {tapCapture && (
+                          <button
+                            type="button"
+                            className="norm-query-btn"
+                            style={{ marginBottom: 6 }}
+                            disabled={!online || asking || listening}
+                            onClick={() => void handleQuickNormQuery(
+                              "Analiza el resultado del golpe acústico en cerámica de este control según CDT-CER-01 y dime qué verificar.",
+                              attachPhoto && acceptablePhotos.length > 0
+                            )}
+                          >
+                            <span className="norm-query-text">Interpretar golpe acústico con Águila</span>
+                            <span className="norm-query-tag">
+                              DSP
+                              <ChevronRight size={14} aria-hidden="true" />
+                            </span>
+                          </button>
+                        )}
+                        {acceptablePhotos.length > 0 && (
+                          <div className="copilot-vision-box">
+                            <button
+                              type="button"
+                              className="norm-query-btn"
+                              disabled={!online || asking || listening}
+                              onClick={() => void handleQuickNormQuery(
+                                `Describe qué se ve en ${acceptablePhotos.length > 1 ? `las ${acceptablePhotos.length} fotos` : "la foto"} de este control, posibles anomalías y qué debo comprobar en terreno.`,
+                                true
+                              )}
+                            >
+                              <span className="norm-query-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <Eye size={15} aria-hidden="true" />
+                                Consultar {acceptablePhotos.length > 1 ? `${acceptablePhotos.length} fotos` : "foto"} con Gemma
+                              </span>
+                              <span className="norm-query-tag">
+                                VLM
+                                <ChevronRight size={14} aria-hidden="true" />
+                              </span>
+                            </button>
+                            <label className="copilot-attach-row">
+                              <input
+                                type="checkbox"
+                                checked={attachPhoto}
+                                disabled={asking || listening || !online}
+                                onChange={(e) => setAttachPhoto(e.target.checked)}
+                              />
+                              <span>
+                                Adjuntar {acceptablePhotos.length > 1 ? `estas ${acceptablePhotos.length} fotos` : "esta foto"} a mis consultas por voz o texto
+                              </span>
+                            </label>
+                            <small className="copilot-attach-note">
+                              {online
+                                ? "La consulta visual solo ofrece orientación; no certifica adherencia ni cumplimiento."
+                                : "Sin conexión. La consulta visual requiere red."}
+                            </small>
+                          </div>
+                        )}
                         <button
                           type="button"
                           className={`ptt-btn ${listening ? "listening" : ""}`}
@@ -1181,8 +1348,9 @@ export function InspectorWorkspace({
                             <p style={{ margin: 0 }}>{copilotReply}</p>
                             {copilotEngine && (
                               <span className="copilot-engine-tag">
-                                {copilotEngine === "REMOTE_LLM"
-                                  ? "Motor GPU (faena)"
+                                {imageModel ? `Respuesta con foto · ${imageModel}`
+                                  : copilotEngine === "REMOTE_LLM"
+                                  ? "Respuesta remota sin foto"
                                   : copilotEngine === "LOCAL_OFFLINE"
                                     ? "Router local sin conexión"
                                     : "Catálogo local determinista"}

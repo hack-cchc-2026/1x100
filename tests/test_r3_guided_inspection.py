@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import wave
 from pathlib import Path
 
@@ -136,7 +137,8 @@ def test_r3_visit_without_defects_zero_evaluated_and_not_applicable(tmp_path: Pa
         assert r_na.json()["metrics"]["applicable_a"] == 7
         assert r_na.json()["metrics"]["not_applicable_na"] == 1
 
-        # Evaluar los 7 restantes como CONFORMANT (visita sin defectos se conserva completa).
+        # Conformidad: atestación personal + mediciones requeridas, nunca solo foto.
+        definitions = client.get("/api/v1/protocols").json()["normative_checks"]
         for idx, ctrl in enumerate(controls):
             if ctrl["instance_id"] == na_ctrl["instance_id"]:
                 continue
@@ -148,7 +150,12 @@ def test_r3_visit_without_defects_zero_evaluated_and_not_applicable(tmp_path: Pa
                 data={
                     "op_id": f"op_ok_{idx:02d}",
                     "outcome": "CONFORMANT",
-                    "physical_confirmed": "true" if "PHYSICAL_CONFIRM" in ctrl["required_evidence"] else "false",
+                    "physical_confirmed": "true",
+                    "normative_inputs": json.dumps({
+                        rule["rule_id"]: {"aplica": True, "valores": {
+                            m["key"]: m["limit"] for m in rule["measures"]
+                        }} for rule in definitions[ctrl["step_code"]]
+                    }),
                 },
                 files=files,
             )
@@ -287,7 +294,7 @@ def test_r3_missing_manager_missing_contract_and_human_review_rbac(tmp_path: Pat
             data={"closure_note": "Sello reaplicado."},
             files={"photo": ("after.jpg", sharp, "image/jpeg")},
         )
-        assert c_resp.status_code == 200
+        assert c_resp.status_code == 200, c_resp.text
         assert c_resp.json()["auto_closed"] is False
         assert c_resp.json()["observation"]["review_status"] == "CLOSURE_EVIDENCE_ATTACHED"
 

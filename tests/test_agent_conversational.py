@@ -10,13 +10,13 @@ from aguila.backend.app import AppSettings, create_app
 from aguila.domain.normativa_catalog import NormativeCatalog
 
 
-def test_normativa_catalog_loads_all_84_migrations_plus_cdt() -> None:
+def test_normativa_catalog_loads_all_111_migrations_plus_cdt() -> None:
     catalog = NormativeCatalog.from_migrations_dir(Path("supabase/migrations"))
-    assert len(catalog.rules) == 87
+    assert len(catalog.rules) == 114
     cdt = [r for r in catalog.rules if r.rule_id.startswith("CDT-")]
     sql_rules = [r for r in catalog.rules if not r.rule_id.startswith("CDT-")]
     assert len(cdt) == 3
-    assert len(sql_rules) == 84
+    assert len(sql_rules) == 111
     assert all(r.is_draft for r in sql_rules)
 
 
@@ -42,7 +42,7 @@ def test_agent_turn_normative_query_finding_and_safety_guardrail(tmp_path: Path)
 
     status = client.get("/api/v1/agent/status")
     assert status.status_code == 200
-    assert status.json()["rules_loaded"] == 87
+    assert status.json()["rules_loaded"] == 114
 
     # Crear sesión para probar resume_prompt contextual
     ses = client.post(

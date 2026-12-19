@@ -66,6 +66,17 @@ rooms:
         tolerance_ref: "OGUC art. 4.1.7 n.º 6 (accesibilidad DS 50) — reglas en borrador, examen normativo de referencia"
         remediation_template: "Reubicar o reemplazar barras de apoyo, ajustar puerta o inodoro según OGUC 4.1.7 n.º 6 y verificar con profesional antes del cierre."
 
+      - step_code: "ELECTRICIDAD_ZONA_HUMEDA"
+        order: 5
+        title: "Interruptores y luminarias en zona húmeda (si aplica)"
+        capture_mode: "PHOTO_VLM"
+        required_evidence: ["PHOTO"]
+        specialty: "ELECTRICIDAD"
+        severity: "HIGH"
+        voice_prompt: "Solo observa, sin tocar: fotografía de lejos los interruptores, enchufes y luminarias cercanos a la tina, la ducha o el lavamanos, y anota su ubicación aproximada. No abras cajas, tapas ni luminarias, no toques cables ni hagas pruebas eléctricas. Si el baño no tiene elementos eléctricos cerca de zonas con agua, marca No aplica."
+        tolerance_ref: "RIC N°11 sec. 6.4 (volúmenes de baño, grado IP) — reglas en borrador, examen normativo de referencia"
+        remediation_template: "Derivar a instalador eléctrico autorizado SEC para que verifique volumen, grado IP y protección diferencial, y reubique o reemplace el elemento si corresponde."
+
   COCINA:
     room_name: "Cocina"
     steps:

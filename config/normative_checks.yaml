@@ -88,6 +88,17 @@ steps:
           limit: 0.40
           limit_max: 0.80
 
+  ELECTRICIDAD_ZONA_HUMEDA:
+    # Las tres reglas son mixtas o documentales: el resultado máximo es "requiere
+    # revisión" (o "no aplica"); nunca "cumple" automático. Sin medidas: RIC-E01
+    # advierte que no hay una distancia universal para los volúmenes del baño.
+    - rule_id: RIC-E01
+      guia: "Solo observa: ¿hay interruptores o enchufes cerca de la tina, ducha o lavamanos? Fotografía su ubicación de lejos. El volumen eléctrico lo confirma un instalador autorizado."
+    - rule_id: RIC-E02
+      guia: "Si la etiqueta del equipo se lee sin tocarlo, fotografía el grado IP. Una tapa no acredita IP; la ficha la revisa un profesional."
+    - rule_id: RIC-L17
+      guia: "Fotografía las luminarias sobre o cerca de la tina o ducha. No desmontes la luminaria: IP, tensión y diferencial no se infieren desde la foto."
+
   SELLO_SILICONA_TINA:
     - rule_id: CDT-SEL-01
       guia: "Revisa que el cordón sea continuo y adherido en ambos bordes, sin fisuras ni desprendimientos."

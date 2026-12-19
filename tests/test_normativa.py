@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from aguila.domain.normativa_catalog import NormativeCatalog
+from aguila.domain.normativa_catalog import INSERT_RE, NormativeCatalog, _parse_sql_tuples
 from aguila.backend.normativa import (
     AVISO_DEMO,
     SQL_REGLAS_BORRADOR_DEMO,
@@ -237,3 +237,30 @@ def test_integracion_postgres(request):
     finally:
         conn.rollback()
         conn.close()
+
+
+def test_reglas_no_se_duplican_entre_migraciones():
+    """Ninguna migración vuelve a insertar un (id, revisión) ya cargado (p. ej. RIC-E02, RIC-E04)."""
+    vistos: dict[tuple[str, str], str] = {}
+    for migracion in MIGRACIONES_NORMATIVA:
+        sql = migracion.read_text(encoding="utf-8")
+        filas = [f for b in INSERT_RE.finditer(sql) for f in _parse_sql_tuples(b.group(1))]
+        for fila in filas:
+            clave = (fila[0].strip(), fila[1].strip())
+            assert clave not in vistos, f"{clave} en {migracion.name} y {vistos[clave]}"
+            vistos[clave] = migracion.name
+
+
+def test_ric_iluminacion_carga_27_borradores_sin_tocar_ric_e():
+    migracion = MIGRACIONES / "20261219223500_normativa_ric_iluminacion_borrador.sql"
+    sql = migracion.read_text(encoding="utf-8")
+    assert "('RIC-E0" not in sql  # no reinserta RIC-E01..E07
+    catalogo = NormativeCatalog.from_migrations_dir(MIGRACIONES)
+    nuevas = [r for r in catalogo.rules if r.rule_id.startswith("RIC-L")]
+    assert [r.rule_id for r in nuevas] == [f"RIC-L{n:02d}" for n in range(1, 28)]
+    assert all(r.is_draft and r.revision == 1 for r in nuevas)
+    assert {r.source_id for r in nuevas} == {
+        "RIC08-SEC-2026-12-19", "RIC10-SEC-2026-12-19", "RIC11-SEC-2026-12-19", "RIC19-SEC-2026-12-19",
+    }
+    # Ninguna es de medición pura: el examen nunca puede sugerir "cumple" con ellas.
+    assert {r.metodo for r in nuevas} <= {"mixta", "documental", "visual"}

@@ -34,13 +34,13 @@ Buscamos dos constructoras para un piloto de 60 días. Queremos medir cuántos c
 
 | Tiempo propuesto | Acción del equipo | Qué debe ver el jurado |
 |---|---|---|
-| 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y ocho controles. La terraza se declara fuera de alcance. |
+| 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y nueve controles. La terraza se declara fuera de alcance. |
 | 20–45 s | Consultar por voz con señal. En modo avión, registrar la foto y tres golpes sobre la palmeta, con referencia ya preparada. | El progreso queda local. Un indicio acústico requiere criterio del inspector. |
 | 45–60 s | Restablecer señal, sincronizar y mostrar los pendientes. | Distinguir cobertura de cumplimiento. Verificar que el registro no se duplica. |
 | 60–75 s | Como encargado, abrir Proponer soluciones sobre el caso preparado, comparar costo y plazo y elegir una opción. | Queda un plan seleccionado y el hallazgo sigue abierto. |
 | 75–90 s | Comparar antes y después en el caso de reparación preparado. Confirmar o reabrir con motivo. | Una persona toma la decisión final. Mostrar Desempeño si sobra tiempo. |
 
-**Distinción para el relato.** Los diez controles de la diapositiva 2 son un ejemplo aritmético. El plano A101 demuestra ocho. Los 90 segundos son una propuesta de ensayo sujeta al horario oficial.
+**Distinción para el relato.** Los diez controles de la diapositiva 2 son un ejemplo aritmético. El plano A101 demuestra nueve. Los 90 segundos son una propuesta de ensayo sujeta al horario oficial.
 
 ### Si falla la demo
 

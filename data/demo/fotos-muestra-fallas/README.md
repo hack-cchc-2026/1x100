@@ -13,7 +13,7 @@
 | `03_canerias/` | Fugas en sifón, codo y uniones, llave de paso agrietada, muro abierto por rotura |
 | `04_electricas_RIC/` | Interruptores sin caja ni tapa, cableado expuesto, tablero sin tapas ciegas |
 
-Recomendadas para la demo: `03_piso_bano_danado_por_filtracion_tina`, `02_ceramica_piso_agrietada`, `05_pintura_ampollada_por_humedad`, `10_fuga_sifon_pvc_bajo_lavamanos`, `13_muro_abierto_por_rotura_de_caneria` y `17_interruptores_con_cables_expuestos`.
+Para ensayar la demo, usa la foto **02** en el control de cerámicas, la **06** en terminación de pintura y la **19** para identificar el tablero. La imagen muestra el elemento, pero por sí sola no demuestra adherencia, causa de una mancha ni cumplimiento eléctrico.
 
 Faltan ejemplos de sellos de ducha con moho y de pendiente deficiente: Commons casi no tiene.
 
@@ -29,5 +29,7 @@ Todas tienen licencia libre: dominio público, CC0, CC BY 2.0/4.0 o CC BY-SA 2.0
 
 Ningún test ni script carga esta carpeta automáticamente: úsalas a mano.
 
-- En la PWA o en la API, adjunta una de estas fotos como evidencia de un hallazgo (por ejemplo `03_canerias/10_fuga_sifon_pvc_bajo_lavamanos.jpg` para una fuga bajo lavamanos).
-- Para pruebas de visión (sugerir elemento o tipo de falla), recorre una carpeta y compara lo sugerido con la carpeta en que está la foto.
+- **En la PWA**, selecciona el control y adjunta la foto. El navegador comprime la imagen antes de enviarla. Las 16 fotos pasaron el filtro del navegador en Chrome, pero el servidor vuelve a evaluar la nitidez.
+- **Como control negativo**, usa la foto `03_canerias/10_fuga_sifon_pvc_bajo_lavamanos.jpg`. El servidor midió 36,7 de nitidez después de la compresión, por debajo del mínimo de 60. Espera una solicitud de repetir la captura. Para probar pertinencia con una foto nítida, envía la foto 02 al control de tablero.
+- **En la API conversacional**, envía JPEG de hasta 150 KiB (153.600 bytes) por imagen. Solo las originales 05, 10, 18 y 19 caben sin recompresión. La 10 falla además por nitidez. Para ensayar directamente, usa la 19.
+- **Para evaluar el modelo**, anota antes de cada prueba qué elemento debería verse y si se distingue. Registra por separado los rechazos por calidad, las fotos ajenas al control y las tomas ambiguas. Una misma imagen puede mostrar varios elementos.

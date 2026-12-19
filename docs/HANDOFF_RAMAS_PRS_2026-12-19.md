@@ -36,8 +36,6 @@
 **Riesgo de la demo:** el proxy de `frontend/vercel.json` apunta a OCI (`pedropenedol.duckdns.org`), que aún no está desplegado. Si #19 está en `main`, revertir el proxy al quick tunnel hasta que OCI responda, o la demo pierde el backend.
 
 ### PR #19 · `fix/docker-multistage-and-oci-proxy` (`40989a6`) — https://github.com/hack-cchc-2026/1x100/pull/19
-
-### PR #19 · `fix/docker-multistage-and-oci-proxy` (`40989a6`) — https://github.com/hack-cchc-2026/1x100/pull/19
 - **Qué hace:**
   - `Dockerfile` multi-stage: compila `frontend/dist` (`node:22-slim`), instala `requirements-core.txt`, **copia `supabase/migrations`** (sin eso el contenedor cargaba solo 3 reglas en vez de 87) y arranca con `--port ${PORT:-8000} --proxy-headers`.
   - `.dockerignore`: agrega `**/node_modules/` y `.scratch/`.

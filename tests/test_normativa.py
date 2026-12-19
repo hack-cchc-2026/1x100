@@ -264,3 +264,22 @@ def test_ric_iluminacion_carga_27_borradores_sin_tocar_ric_e():
     }
     # Ninguna es de medición pura: el examen nunca puede sugerir "cumple" con ellas.
     assert {r.metodo for r in nuevas} <= {"mixta", "documental", "visual"}
+
+
+MIGRACION_RLS = MIGRACIONES / "20261219233000_rls_normativa.sql"
+
+
+def test_rls_cubre_todas_las_tablas_y_vistas_normativa():
+    """Toda tabla del esquema normativa activa RLS sin políticas públicas; las vistas son
+    security_invoker. Una tabla nueva debe sumarse aquí o en su propia migración."""
+    todas = "\n".join(m.read_text(encoding="utf-8") for m in sorted(MIGRACIONES.glob("*.sql")))
+    tablas = set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?normativa\.(\w+)", todas, re.I))
+    vistas = set(re.findall(r"CREATE OR REPLACE VIEW normativa\.(\w+)", todas, re.I))
+    con_rls = set(re.findall(r"ALTER TABLE normativa\.(\w+) ENABLE ROW LEVEL SECURITY", todas, re.I))
+    invoker = set(re.findall(r"ALTER VIEW normativa\.(\w+) SET \(security_invoker = true\)", todas, re.I))
+    assert tablas and tablas <= con_rls, tablas - con_rls
+    assert vistas and vistas <= invoker, vistas - invoker
+    sql = re.sub(r"--[^\n]*", "", MIGRACION_RLS.read_text(encoding="utf-8"))
+    assert "CREATE POLICY" not in sql.upper()
+    assert "FORCE ROW LEVEL SECURITY" not in sql.upper()
+    assert not re.search(r"\bGRANT\b", sql, re.I)

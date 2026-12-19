@@ -30,9 +30,9 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
           </a>
 
           <nav className="landing-nav-links" aria-label="Secciones de la portada">
-            <a href="#flujo">01/FLUJO</a>
-            <a href="#problema">02/DATOS</a>
-            <a href="#terreno">03/TERRENO</a>
+            <a href="#problema">01/PROBLEMA</a>
+            <a href="#flujo">02/SOLUCIÓN</a>
+            <a href="#capacidades">03/CAPACIDADES</a>
           </nav>
 
           <div className="landing-nav-right">
@@ -57,15 +57,15 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
           <div className="landing-container landing-hero-inner">
             <div className="landing-hero-copy">
               <h1 className="landing-title">
-                Inspección de obra con{" "}
-                <span className="landing-title-accent">visión de altura</span>,
-                incluso sin señal.
+                De un hallazgo detectado a una{" "}
+                <span className="landing-title-accent">corrección verificada</span>,
+                antes de entregar.
               </h1>
               <p className="landing-lead">
-                Copiloto integral de terreno que convierte planos PDF en
-                recorridos guiados, respalda cada observación con evidencia
-                objetiva y exige validación humana del Encargado de Obra.
-                Primera versión enfocada en obra fina y terminaciones.
+                Copiloto para terminaciones y preentrega de departamentos. El
+                inspector registra el hallazgo desde el celular, aun sin señal;
+                un agente lo cruza con la normativa, propone cómo repararlo y
+                arma el plan, y el Encargado de Obra decide y valida el cierre.
               </p>
               <div className="landing-actions">
                 <button
@@ -77,14 +77,65 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
                 <a href="#flujo" className="landing-btn-secondary">
-                  Ver flujo en 3 pasos
+                  Ver cómo funciona
                 </a>
               </div>
               <div className="landing-spec-strip" aria-label="Capacidades técnicas clave">
                 <span>87 REGLAS LOCALES</span>
-                <span>640PX NITIDEZ + MOVIMIENTO</span>
+                <span>AGENTE DE SOLUCIONES</span>
                 <span>CIERRE HUMANO OBLIGATORIO</span>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="problema" className="landing-band band-dark">
+          <div className="landing-container">
+            <div className="landing-section-head">
+              <p className="landing-kicker dark">01 / El problema</p>
+              <h2 className="landing-h2 dark">
+                El defecto se ve. Lo difícil es que llegue al responsable y se
+                cierre antes de entregar.
+              </h2>
+              <p className="landing-section-desc dark">
+                En las constructoras medianas de edificación residencial en
+                altura, los hallazgos de terminaciones viven en fotos de
+                WhatsApp y planillas. El jefe de obra pierde de vista qué
+                defectos siguen pendientes, quién debe corregirlos y si se
+                resolvieron antes de liberar cada departamento.
+              </p>
+            </div>
+
+            <div className="telemetry-stats" role="list">
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">494</div>
+                <div className="telemetry-label">
+                  Constructoras medianas de edificios residenciales, con 24,8
+                  millones de UF en ventas en 2025
+                </div>
+                <div className="telemetry-source">
+                  SII · Estadísticas de empresas 2025
+                </div>
+              </article>
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">82%</div>
+                <div className="telemetry-label">
+                  De los requerimientos de postventa de departamentos llega en
+                  el primer año
+                </div>
+                <div className="telemetry-source">
+                  PlanOK · Reporte de postventa Q1 2026
+                </div>
+              </article>
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">28–33 vs. 11</div>
+                <div className="telemetry-label">
+                  Días de inspección frente a días de reparación en postventa
+                </div>
+                <div className="telemetry-source">
+                  PlanOK · Reporte de postventa Q1 2026
+                </div>
+              </article>
             </div>
           </div>
         </section>
@@ -93,99 +144,112 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
           <div className="landing-container">
             <div className="landing-band-header">
               <div>
-                <p className="landing-kicker">01 / Flujo de inspección</p>
+                <p className="landing-kicker">02 / La solución</p>
                 <h2 className="landing-h2">
-                  Tres etapas con trazabilidad completa
+                  Detectar, resolver y verificar, con una persona decidiendo
                 </h2>
               </div>
               <span className="landing-scope-tag">
-                MVP: obra fina y terminaciones
+                Demo: un baño del DEPTO-302 · datos ficticios
               </span>
             </div>
 
             <div className="landing-grid-3">
               <article className="step-card">
                 <div className="step-card-top">
-                  <span className="step-index">01 · INPUT</span>
+                  <span className="step-index">01 · DETECTAR</span>
                   <FileText size={18} aria-hidden="true" className="step-icon" />
                 </div>
-                <h3>Plano PDF</h3>
+                <h3>Hallazgo y cruce normativo</h3>
                 <p>
-                  Identifica recintos desde tu plano y arma la pauta de
-                  controles antes de bajar a subterráneos o pisos sin señal.
+                  El inspector sigue la pauta del recinto, registra el defecto
+                  con foto y golpe acústico, y Águila lo contrasta con reglas
+                  OGUC, CDT, RIC y RIDAA, incluido baño accesible.
                 </p>
               </article>
 
               <article className="step-card">
                 <div className="step-card-top">
-                  <span className="step-index">02 · EDGE</span>
+                  <span className="step-index">02 · RESOLVER</span>
                   <AudioWaveform size={18} aria-hidden="true" className="step-icon" />
                 </div>
-                <h3>Terreno sin red</h3>
+                <h3>Soluciones, plan y responsable</h3>
                 <p>
-                  Voz guiada con el copiloto, prueba acústica FFT de 3 s y
-                  chequeo de nitidez a 640px guardado directo en el teléfono.
+                  El agente propone 2 o 3 reparaciones. El encargado elige una y
+                  el agente arma recursos, presupuesto y plazos contra el Gantt,
+                  con el subcontratista responsable y su plazo contractual.
                 </p>
               </article>
 
               <article className="step-card step-card-manager">
                 <div className="step-card-top">
-                  <span className="step-index manager">03 · REVIEW</span>
+                  <span className="step-index manager">03 · VERIFICAR</span>
                   <ClipboardCheck size={18} aria-hidden="true" className="step-icon manager" />
                 </div>
-                <h3>Bandeja del Encargado</h3>
+                <h3>Cierre e índice de recontratación</h3>
                 <p>
-                  Comparación Antes vs. Después, referencia normativa y firma
-                  humana obligatoria para aprobar o reabrir cada cierre.
+                  Foto antes y después, y el encargado aprueba o reabre. Cada
+                  cierre alimenta el índice de recontratación del
+                  subcontratista, con su nivel de certeza.
                 </p>
               </article>
             </div>
           </div>
         </section>
 
-        <section id="problema" className="landing-band band-dark">
+        <section id="capacidades" className="landing-band band-dark">
           <div className="landing-container">
             <div className="landing-section-head">
-              <p className="landing-kicker dark">02 / Evidencia del problema en Chile</p>
+              <p className="landing-kicker dark">03 / Capacidades</p>
               <h2 className="landing-h2 dark">
-                Las fallas que no se detectan a tiempo cuestan caro en plazo,
-                retrabajos y postventa
+                Lo que hace hoy y lo que viene
               </h2>
-              <p className="landing-section-desc dark">
-                Entre subterráneos sin cobertura, ~50% de rotación laboral anual
-                (INE) y hasta 70% de subcontratación en obra fina, depender de
-                planillas y fotos sueltas deja a la obra sin respaldo frente a
-                garantías legales del Art. 18 LGUC.
-              </p>
             </div>
 
-            <div className="telemetry-stats" role="list">
-              <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">22%</div>
-                <div className="telemetry-label">
-                  Partidas con retrabajo en obra fina
-                </div>
-                <div className="telemetry-source">
-                  Matrix Consulting / CChC
-                </div>
+            <div className="landing-grid-2">
+              <article className="dark-panel">
+                <h3>
+                  <WifiOff size={18} aria-hidden="true" />
+                  Funciona hoy en la demo
+                </h3>
+                <ul>
+                  <li>
+                    Pauta guiada por recinto y alcance desde un plano PDF, con
+                    captura sin señal que sincroniza al volver la red.
+                  </li>
+                  <li>
+                    Foto con control de nitidez, golpe acústico como indicio y
+                    copiloto por voz con Gemma y Whisper.
+                  </li>
+                  <li>
+                    Cruce con 87 reglas normativas en borrador, agente de
+                    soluciones con presupuesto y plazos de la obra Los Boldos.
+                  </li>
+                  <li>
+                    Bandeja del encargado con antes y después, cierre humano e
+                    índice de recontratación con retención sugerida.
+                  </li>
+                </ul>
               </article>
-              <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">90%</div>
-                <div className="telemetry-label">
-                  Proyectos con fallas críticas en postventa
-                </div>
-                <div className="telemetry-source">
-                  PlanOK · Art. 18 LGUC
-                </div>
-              </article>
-              <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">5% a 12%</div>
-                <div className="telemetry-label">
-                  Costo estimado de no-calidad y retrabajos
-                </div>
-                <div className="telemetry-source">
-                  Serpell y Alarcón, UC
-                </div>
+              <article className="dark-panel accent">
+                <h3>
+                  <ShieldCheck size={18} aria-hidden="true" />
+                  En el roadmap
+                </h3>
+                <ul>
+                  <li>
+                    Visión: que Gemma interprete la foto del hallazgo.
+                  </li>
+                  <li>
+                    Retención automática de Estados de Pago (hoy solo se
+                    sugiere).
+                  </li>
+                  <li>Otros recintos y etapas: cocina, fachadas, obra gruesa.</li>
+                  <li>
+                    Drones para avance de obra e inspección exterior, y normas
+                    técnicas MINVU.
+                  </li>
+                </ul>
               </article>
             </div>
           </div>
@@ -194,7 +258,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
         <section className="landing-band band-caliza">
           <div className="landing-container">
             <div className="landing-section-head">
-              <p className="landing-kicker">03 / Roles y trazabilidad</p>
+              <p className="landing-kicker">04 / Roles y trazabilidad</p>
               <h2 className="landing-h2">
                 Dos roles separados, una misma evidencia inmutable
               </h2>
@@ -243,69 +307,14 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
           </div>
         </section>
 
-        <section id="terreno" className="landing-band band-dark">
-          <div className="landing-container">
-            <div className="landing-section-head">
-              <p className="landing-kicker dark">04 / Realidad de faena</p>
-              <h2 className="landing-h2 dark">
-                Sin renovar celulares, sin depender de internet y con privacidad
-                total
-              </h2>
-            </div>
-
-            <div className="landing-grid-2">
-              <article className="dark-panel">
-                <h3>
-                  <WifiOff size={18} aria-hidden="true" />
-                  Funciona en los celulares que tu obra ya usa
-                </h3>
-                <ul>
-                  <li>
-                    Opera fluido en teléfonos estándar de terreno, sin exigir
-                    equipos de gama alta.
-                  </li>
-                  <li>
-                    Recorre subterráneos y pisos sin señal con planos, voz
-                    guiada y fotos validadas a 640px.
-                  </li>
-                  <li>
-                    Respalda y sincroniza automáticamente al volver la
-                    cobertura, sin perder registros.
-                  </li>
-                </ul>
-              </article>
-              <article className="dark-panel accent">
-                <h3>
-                  <ShieldCheck size={18} aria-hidden="true" />
-                  Control y resguardo para tu constructora
-                </h3>
-                <ul>
-                  <li>
-                    Tus planos, contratos y especificaciones permanecen bajo
-                    control de la obra.
-                  </li>
-                  <li>
-                    Operación escalable y predecible, sin cobros sorpresa por
-                    consulta en terreno.
-                  </li>
-                  <li>
-                    Cero cierres automáticos: la IA asiste, pero el Encargado
-                    de Obra valida y decide.
-                  </li>
-                </ul>
-              </article>
-            </div>
-          </div>
-        </section>
-
         <section className="landing-cta-strip">
           <div className="landing-container landing-cta-inner">
             <div>
               <h2>Pruébalo ahora desde tu celular</h2>
               <p>
-                Recorre el flujo completo de Inspector en terreno (incluyendo
-                importación de plano PDF y modo sin señal) y valida el cierre
-                en la Bandeja del Encargado.
+                Registra un hallazgo en el baño como Inspector en terreno, pide
+                soluciones al agente y valida el cierre como Encargado de Obra.
+                Modo demo con datos ficticios.
               </p>
             </div>
             <button
@@ -333,7 +342,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
             <strong>Águila</strong> · Visión de altura para la obra
           </span>
           <span className="landing-footer-mono">
-            Inspección integral con validación humana
+            Terminaciones y preentrega con validación humana
           </span>
         </div>
       </footer>

@@ -17,6 +17,7 @@ import {
   Eye,
   FileCheck2,
   FileText,
+  Keyboard,
   LayoutGrid,
   Loader2,
   Mic,
@@ -166,6 +167,7 @@ export function InspectorWorkspace({
     "CONFORMANT" | "OBSERVED" | null
   >(null);
   const [askText, setAskText] = useState("");
+  const [showAskInput, setShowAskInput] = useState(false);
   const [asking, setAsking] = useState(false);
   const [copilotCitations, setCopilotCitations] = useState<
     Array<{ rule_id: string; source: string; article: string; snippet: string; is_draft: boolean }>
@@ -242,6 +244,7 @@ export function InspectorWorkspace({
     setCopilotEngine(null);
     setCopilotTrace([]);
     setCopilotLatencyMs(null);
+    setShowAskInput(false);
   }
 
   function handleActionAndReset(
@@ -979,7 +982,7 @@ export function InspectorWorkspace({
                         <span className="quick-chips-label">
                           Notas rápidas (un toque, sin teclado)
                         </span>
-                        <div className="chips-wrap">
+                        <div className="chips-grid">
                           {catMeta.quickChips.map((chip) => {
                             const active = inspectorText
                               .toLowerCase()
@@ -996,18 +999,19 @@ export function InspectorWorkspace({
                               </button>
                             );
                           })}
+                          {!showNoteInput && !inspectorText && (
+                            <button
+                              type="button"
+                              className="chip-btn chip-btn-manual"
+                              onClick={() => setShowNoteInput(true)}
+                            >
+                              <Plus size={15} aria-hidden="true" />
+                              Nota manual
+                            </button>
+                          )}
                         </div>
 
-                        {!showNoteInput && !inspectorText ? (
-                          <button
-                            type="button"
-                            className="btn btn-compact btn-ghost"
-                            onClick={() => setShowNoteInput(true)}
-                          >
-                            <Plus size={15} />
-                            Escribir nota manual
-                          </button>
-                        ) : (
+                        {(showNoteInput || inspectorText) && (
                           <div className="field" style={{ marginTop: 8 }}>
                             <label htmlFor="txt-inspector-note">
                               Observación del inspector
@@ -1035,10 +1039,18 @@ export function InspectorWorkspace({
                             />
                             <div>
                               <span className="copilot-label">Copiloto Águila</span>
-                              <span className="copilot-sub">Asistente en terreno</span>
+                              <span className="copilot-sub">Voz en terreno</span>
                             </div>
                           </div>
-                          <span className="badge neutral">Push-to-Talk</span>
+                          <button
+                            type="button"
+                            className={`copilot-mode-btn ${showAskInput ? "active" : ""}`}
+                            aria-expanded={showAskInput}
+                            onClick={() => setShowAskInput((prev) => !prev)}
+                          >
+                            <Keyboard size={14} aria-hidden="true" />
+                            {showAskInput ? "Ocultar teclado" : "Teclado (ruido)"}
+                          </button>
                         </div>
                         {proactive && (
                           <div
@@ -1076,18 +1088,22 @@ export function InspectorWorkspace({
                         )}
                         <div className="copilot-quick-queries" aria-label="Consultas normativas rápidas">
                           {[
-                            "¿Tolerancia cerámica soplada y ceja?",
-                            "¿Enchufes permitidos cerca de ducha?",
-                            "¿Prueba de presión manómetro RIDAA?",
-                          ].map((q) => (
+                            { tag: "CDT", q: "¿Tolerancia cerámica soplada y ceja?" },
+                            { tag: "RIC", q: "¿Enchufes permitidos cerca de ducha?" },
+                            { tag: "RIDAA", q: "¿Prueba de presión manómetro RIDAA?" },
+                          ].map(({ tag, q }) => (
                             <button
                               key={q}
                               type="button"
-                              className="chip-btn"
+                              className="norm-query-btn"
                               disabled={asking || !online}
                               onClick={() => void handleQuickNormQuery(q)}
                             >
-                              {q}
+                              <span className="norm-query-text">{q}</span>
+                              <span className="norm-query-tag">
+                                {tag}
+                                <ChevronRight size={14} aria-hidden="true" />
+                              </span>
                             </button>
                           ))}
                         </div>
@@ -1105,33 +1121,36 @@ export function InspectorWorkspace({
                               ? "Consultando a Águila…"
                               : "Hablar con Águila"}
                         </button>
-                        <form
-                          className="copilot-ask-row"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const q = askText.trim();
-                            if (!q || asking) return;
-                            setAskText("");
-                            void handleQuickNormQuery(q);
-                          }}
-                        >
-                          <label htmlFor="copilot-ask-input" className="sr-only">
-                            Consultar norma o dar instrucción por texto
-                          </label>
-                          <input
-                            id="copilot-ask-input"
-                            value={askText}
-                            onChange={(e) => setAskText(e.target.value)}
-                            placeholder="Ej. ¿altura lavamanos OGUC?"
-                          />
-                          <button
-                            type="submit"
-                            className="btn btn-compact btn-primary"
-                            disabled={asking || !askText.trim() || !online}
+                        {showAskInput && (
+                          <form
+                            className="copilot-ask-row"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const q = askText.trim();
+                              if (!q || asking) return;
+                              setAskText("");
+                              void handleQuickNormQuery(q);
+                            }}
                           >
-                            Preguntar
-                          </button>
-                        </form>
+                            <label htmlFor="copilot-ask-input" className="sr-only">
+                              Consultar norma o dar instrucción por texto
+                            </label>
+                            <input
+                              id="copilot-ask-input"
+                              value={askText}
+                              autoFocus
+                              onChange={(e) => setAskText(e.target.value)}
+                              placeholder="Ej. ¿altura lavamanos OGUC?"
+                            />
+                            <button
+                              type="submit"
+                              className="btn btn-compact btn-primary"
+                              disabled={asking || !askText.trim() || !online}
+                            >
+                              Consultar
+                            </button>
+                          </form>
+                        )}
                         {asking && (
                           <div className="copilot-thinking" role="status" aria-live="polite">
                             <div className="copilot-thinking-head">
@@ -1318,7 +1337,7 @@ export function InspectorWorkspace({
                               ? "Motivo para postergar"
                               : "Motivo obligatorio (No aplica)"}
                           </h3>
-                          <div className="chips-wrap">
+                          <div className="chips-grid">
                             {SECONDARY_REASON_CHIPS.map((chip) => (
                               <button
                                 key={chip}

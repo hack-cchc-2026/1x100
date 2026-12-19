@@ -518,16 +518,84 @@ label:focus-within {
 }
 
 .copilot-quick-queries {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 6px;
   margin-bottom: var(--space-2);
 }
 
-.copilot-quick-queries .chip-btn {
-  min-height: 40px;
-  padding: 6px 12px;
+.copilot-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.copilot-mode-btn:hover {
+  border-color: var(--brand-primary);
+  color: var(--ink-primary);
+}
+
+.copilot-mode-btn.active {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #ffffff;
+}
+
+.norm-query-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
   font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.norm-query-btn:hover:not(:disabled) {
+  border-color: var(--brand-accent);
+}
+
+.norm-query-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.norm-query-text {
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.norm-query-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--brand-accent);
+  flex-shrink: 0;
 }
 
 .copilot-ask-row {
@@ -1433,6 +1501,35 @@ label:focus-within {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: var(--space-2);
+}
+
+.chips-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: var(--space-2);
+}
+
+.chips-grid .chip-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 44px;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.chips-grid .chip-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.chip-btn-manual {
+  border-style: dashed;
+  color: var(--ink-secondary);
+  background: var(--surface-subtle);
 }
 
 .chip-btn {

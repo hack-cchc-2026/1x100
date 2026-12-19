@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import time
 import unicodedata
 from typing import Any, Literal
 
@@ -80,6 +81,15 @@ class NormativeCitation(BaseModel):
     is_draft: bool = True
 
 
+class AgentTraceStep(BaseModel):
+    """Paso auditable de la cadena de razonamiento ejecutada por el agente."""
+
+    step: str
+    detail: str
+    status: Literal["ok", "warn", "info"] = "ok"
+    duration_ms: int | None = None
+
+
 class AgentTurnResponse(BaseModel):
     """Salida estructurada validada de un turno conversacional."""
 
@@ -95,6 +105,8 @@ class AgentTurnResponse(BaseModel):
     # Aviso del examen normativo de referencia: presente si se cita alguna regla en
     # borrador de OGUC, RIC, RIDAA o DS 50 (los criterios CDT no lo activan).
     aviso_normativo: str | None = None
+    reasoning_steps: list[AgentTraceStep] = Field(default_factory=list)
+    latency_ms: int | None = None
 
 
 def _norm(text: str) -> str:
@@ -207,7 +219,11 @@ def _sanitize_speech_reply(text: str) -> str:
     return cleaned or raw
 
 
-def _apply_safety_guardrails(response: AgentTurnResponse) -> AgentTurnResponse:
+def _apply_safety_guardrails(
+    response: AgentTurnResponse,
+    *,
+    blocked_auto_close: bool = False,
+) -> AgentTurnResponse:
     """Fuerza invariantes de seguridad y confirmación humana tras cualquier motor."""
     updates: dict[str, Any] = {}
     if response.action in ("OPEN_FINDING", "MARK_CONFORMANT"):
@@ -227,7 +243,36 @@ def _apply_safety_guardrails(response: AgentTurnResponse) -> AgentTurnResponse:
     if any(c.is_draft and c.source != CDT_SOURCE_ID for c in response.citations):
         updates["aviso_normativo"] = AVISO_EXAMEN_NORMATIVO
 
-    return response.model_copy(update=updates) if updates else response
+    requires_confirm = bool(
+        updates.get("requires_confirmation") or response.requires_confirmation
+    )
+    if blocked_auto_close:
+        guard_step = AgentTraceStep(
+            step="Guardrails y validación humana",
+            detail="Cierre automático bloqueado: solo el Encargado de Obra valida cierres.",
+            status="warn",
+        )
+    elif notices:
+        guard_step = AgentTraceStep(
+            step="Guardrails y validación humana",
+            detail="Aviso de seguridad normativa inyectado (sin presurización ni apertura energizada).",
+            status="warn",
+        )
+    elif requires_confirm:
+        guard_step = AgentTraceStep(
+            step="Guardrails y validación humana",
+            detail=f"Acción {response.action} en espera de confirmación humana.",
+            status="info",
+        )
+    else:
+        guard_step = AgentTraceStep(
+            step="Guardrails y validación humana",
+            detail="Validación de seguridad superada; respuesta lista para terreno.",
+            status="ok",
+        )
+
+    updates["reasoning_steps"] = [*response.reasoning_steps, guard_step]
+    return response.model_copy(update=updates)
 
 
 class ConversationalAgentService:
@@ -277,14 +322,45 @@ class ConversationalAgentService:
         audio_filename: str = "voice.webm",
         state_summary: dict[str, Any] | None = None,
     ) -> AgentTurnResponse:
+        t0 = time.perf_counter()
+        trace: list[AgentTraceStep] = []
         state = state_summary or {}
         transcript = transcript_text.strip()
 
         # Transcripción opcional vía nodo GTX 1660 si llegó audio sin texto.
         if audio_bytes and not transcript and self.inference_url:
+            t_stt = time.perf_counter()
             transcript = await self._remote_transcribe(audio_bytes, audio_filename)
+            stt_ms = int(round((time.perf_counter() - t_stt) * 1000))
+            trace.append(
+                AgentTraceStep(
+                    step="Transcripción de voz (Whisper)",
+                    detail=f'"{transcript[:90]}"' if transcript else "Sin voz inteligible detectada.",
+                    status="ok" if transcript else "warn",
+                    duration_ms=stt_ms,
+                )
+            )
+
+        ctx_parts: list[str] = []
+        step_label = str(state.get("step_title") or state.get("room_code") or "").strip()
+        if step_label:
+            ctx_parts.append(step_label)
+        photo_status = str(state.get("photo_status") or "").strip()
+        if photo_status:
+            ctx_parts.append(f"foto={photo_status}")
+        tap_cmp = str(state.get("tap_comparison") or "").strip()
+        if tap_cmp and tap_cmp != "NONE":
+            ctx_parts.append(f"golpe={tap_cmp}")
+        trace.append(
+            AgentTraceStep(
+                step="Contexto del paso",
+                detail=" | ".join(ctx_parts) if ctx_parts else "Consulta libre sin paso activo.",
+                status="info",
+            )
+        )
 
         if not transcript:
+            elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
             return AgentTurnResponse(
                 transcript="",
                 speech_reply=(
@@ -294,22 +370,73 @@ class ConversationalAgentService:
                 action="NONE",
                 resume_prompt=self._build_resume_prompt(state),
                 engine="DETERMINISTIC_FALLBACK",
+                reasoning_steps=trace,
+                latency_ms=elapsed_ms,
             )
 
+        t_cat = time.perf_counter()
         rules = self.catalog.search(
             transcript,
             room_code=str(state.get("room_code") or "") or None,
             step_code=str(state.get("step_code") or "") or None,
             limit=3,
         )
+        cat_ms = int(round((time.perf_counter() - t_cat) * 1000))
+        trace.append(
+            AgentTraceStep(
+                step=f"Catálogo normativo ({len(self.catalog.rules)} reglas)",
+                detail=(
+                    "Coincidencias: " + ", ".join(r.rule_id for r in rules)
+                    if rules
+                    else "Sin coincidencia directa; modo operativo del paso."
+                ),
+                status="ok" if rules else "info",
+                duration_ms=cat_ms,
+            )
+        )
+
+        blocked_close = _is_close_finding_request(_norm(transcript))
 
         if self.inference_url:
+            t_llm = time.perf_counter()
             remote = await self._remote_chat(transcript, state, rules)
+            llm_ms = int(round((time.perf_counter() - t_llm) * 1000))
             if remote is not None:
-                return _apply_safety_guardrails(remote)
+                guarded = _apply_safety_guardrails(
+                    remote.model_copy(
+                        update={"reasoning_steps": [*trace, *remote.reasoning_steps]}
+                    ),
+                    blocked_auto_close=blocked_close or _claims_auto_close(remote.speech_reply),
+                )
+                return guarded.model_copy(
+                    update={"latency_ms": int(round((time.perf_counter() - t0) * 1000))}
+                )
+            trace.append(
+                AgentTraceStep(
+                    step="Fallback local activado",
+                    detail="El nodo GPU no respondió a tiempo; resuelto en modo determinista.",
+                    status="warn",
+                    duration_ms=llm_ms,
+                )
+            )
 
-        return _apply_safety_guardrails(
-            self._deterministic_turn(transcript, state, rules)
+        t_det = time.perf_counter()
+        det = self._deterministic_turn(transcript, state, rules)
+        det_ms = int(round((time.perf_counter() - t_det) * 1000))
+        trace.append(
+            AgentTraceStep(
+                step="Motor determinista local",
+                detail=f"Intención resuelta localmente (acción: {det.action}).",
+                status="ok",
+                duration_ms=det_ms,
+            )
+        )
+        guarded_det = _apply_safety_guardrails(
+            det.model_copy(update={"reasoning_steps": trace}),
+            blocked_auto_close=blocked_close,
+        )
+        return guarded_det.model_copy(
+            update={"latency_ms": int(round((time.perf_counter() - t0) * 1000))}
         )
 
     async def _remote_transcribe(self, audio_bytes: bytes, filename: str) -> str:
@@ -357,12 +484,14 @@ class ConversationalAgentService:
         if "gemma4" in self.model_name.lower():
             payload["think"] = False
         try:
+            t_req = time.perf_counter()
             async with httpx.AsyncClient(timeout=24.0) as client:
                 res = await client.post(
                     f"{self.inference_url}/chat",
                     headers=self._auth_headers(),
                     json=payload,
                 )
+            req_ms = int(round((time.perf_counter() - t_req) * 1000))
             if not res.is_success:
                 return None
             body = res.json()
@@ -371,7 +500,7 @@ class ConversationalAgentService:
             eval_count = int(body.get("eval_count") or 0)
             eval_duration = body.get("eval_duration") or 0
             tok_per_s = round(eval_count / (eval_duration / 1e9), 1) if eval_duration > 0 else 0.0
-            thinking_text = message.get("thinking") or ""
+            thinking_text = (message.get("thinking") or "").strip()
             logger.info(
                 "remote_chat model=%s total_ms=%.0f eval_count=%d tok_per_s=%.1f thinking_chars=%d",
                 self.model_name,
@@ -393,6 +522,20 @@ class ConversationalAgentService:
                 reply_text = CLOSE_FINDING_GUARD_REPLY
             else:
                 action, args = _reconcile_remote_action(transcript, slim.action, args)
+
+            llm_detail = f"Modelo {self.model_name} | acción propuesta: {action}"
+            if tok_per_s > 0:
+                llm_detail += f" | {tok_per_s:.1f} tok/s"
+            if thinking_text:
+                excerpt = thinking_text[:120].replace("\n", " ")
+                llm_detail += f' | traza: "{excerpt}"'
+            llm_step = AgentTraceStep(
+                step="Inferencia GPU remota",
+                detail=llm_detail,
+                status="ok",
+                duration_ms=int(round(total_duration / 1e6)) if total_duration > 0 else req_ms,
+            )
+
             return AgentTurnResponse(
                 transcript=transcript,
                 speech_reply=reply_text,
@@ -402,6 +545,7 @@ class ConversationalAgentService:
                 requires_confirmation=action in ("OPEN_FINDING", "MARK_CONFORMANT"),
                 resume_prompt=self._build_resume_prompt(state),
                 engine="REMOTE_LLM",
+                reasoning_steps=[llm_step],
             )
         except (httpx.HTTPError, ValueError, TypeError):
             return None

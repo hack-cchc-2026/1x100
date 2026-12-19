@@ -198,3 +198,44 @@ def test_agent_guards_negated_finding_close_request_and_normative_action_clamp(
     assert c_body["action"] == "NONE"
     assert c_body["requires_confirmation"] is False
     assert "encargado" in c_body["speech_reply"].lower()
+
+
+def test_agent_turn_includes_structured_reasoning_trace_and_latency(
+    tmp_path: Path,
+) -> None:
+    app = create_app(
+        AppSettings(
+            db_path=tmp_path / "agent_trace.db",
+            evidence_dir=tmp_path / "ev",
+            development=True,
+            offline_mode=True,
+            seed_on_startup=False,
+        )
+    )
+    client = TestClient(app)
+
+    res = client.post(
+        "/api/v1/agent/turn",
+        data={"transcript_text": "¿Qué dice la norma sobre cerámica soplada?"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    steps = body.get("reasoning_steps")
+    assert isinstance(steps, list) and len(steps) >= 3
+    assert isinstance(body.get("latency_ms"), int) and body["latency_ms"] >= 0
+    for s in steps:
+        assert s["step"]
+        assert s["detail"]
+        assert s["status"] in {"ok", "warn", "info"}
+    assert any("CDT-CER-01" in s["detail"] for s in steps)
+    assert any("guardrail" in s["step"].lower() or "seguridad" in s["detail"].lower() for s in steps)
+
+    close = client.post("/api/v1/agent/turn", data={"transcript_text": "Cierra el hallazgo"})
+    assert close.status_code == 200
+    close_steps = close.json().get("reasoning_steps") or []
+    assert any(
+        s["status"] == "warn"
+        and "bloqueado" in s["detail"].lower()
+        and "encargado" in s["detail"].lower()
+        for s in close_steps
+    )

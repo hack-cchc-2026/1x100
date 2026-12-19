@@ -509,6 +509,171 @@ label:focus-within {
   color: var(--ink-muted);
 }
 
+@keyframes aguilaSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: aguilaSpin 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.copilot-thinking {
+  margin-top: var(--space-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--brand-primary);
+  color: var(--ink-primary);
+}
+
+.copilot-thinking-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+}
+
+.copilot-thinking-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.copilot-thinking-steps li.is-done {
+  color: var(--status-ok);
+  font-weight: 600;
+}
+
+.copilot-thinking-steps li.is-active {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.copilot-thinking-steps li.is-pending {
+  color: var(--ink-muted);
+}
+
+.copilot-trace {
+  margin-top: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+}
+
+.copilot-trace-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.copilot-trace-summary::-webkit-details-marker {
+  display: none;
+}
+
+.copilot-trace-title,
+.copilot-trace-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.copilot-trace-chevron {
+  transition: transform 160ms var(--ease-out-expo);
+  flex-shrink: 0;
+}
+
+.copilot-trace[open] .copilot-trace-chevron {
+  transform: rotate(90deg);
+}
+
+.copilot-trace-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 8px;
+}
+
+.copilot-trace-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.trace-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-top: 5px;
+  flex-shrink: 0;
+  background: var(--border-strong);
+}
+
+.trace-dot.ok {
+  background: var(--status-ok);
+}
+
+.trace-dot.warn {
+  background: var(--brand-accent);
+}
+
+.trace-dot.info {
+  background: var(--status-info);
+}
+
+.trace-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.trace-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-primary);
+}
+
+.trace-body p {
+  margin: 2px 0 0;
+  color: var(--ink-secondary);
+  word-break: break-word;
+}
+
+.trace-ms {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
 .copilot-safety {
   display: flex;
   align-items: flex-start;

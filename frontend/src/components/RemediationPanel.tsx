@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarClock, Coins, Lightbulb, Users } from "lucide-react";
+import { CalendarClock, Coins, Lightbulb, Loader2, Users } from "lucide-react";
 import type {
   RemediationDecision,
   RemediationLine,
@@ -141,6 +141,15 @@ export function RemediationPanel({
       <p className="sr-only" aria-live="polite">
         {status}
       </p>
+
+      {loading && (
+        <div className="copilot-thinking" role="status" aria-live="polite">
+          <div className="copilot-thinking-head">
+            <Loader2 size={16} className="spin" aria-hidden="true" />
+            <span>{status || "Águila analizando soluciones..."}</span>
+          </div>
+        </div>
+      )}
 
       {!proposal && !plan && (
         <button

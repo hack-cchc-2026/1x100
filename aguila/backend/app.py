@@ -1515,13 +1515,17 @@ def create_app(
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
+        no_cache_headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
         @app.get("/{full_path:path}")
         async def serve_spa(full_path: str) -> FileResponse:
             if full_path.startswith(("api/", "ws/")):
                 raise HTTPException(status_code=404, detail="Ruta API no encontrada.")
             candidate = (dist_dir / full_path).resolve()
             if full_path and dist_dir in candidate.parents and candidate.is_file():
+                if full_path == "sw.js":
+                    return FileResponse(path=candidate, headers=no_cache_headers)
                 return FileResponse(path=candidate)
-            return FileResponse(path=dist_dir / "index.html")
+            return FileResponse(path=dist_dir / "index.html", headers=no_cache_headers)
 
     return app

@@ -8,14 +8,17 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Circle,
   Clock,
   ClipboardList,
+  Cpu,
   Eye,
   FileCheck2,
   FileText,
   LayoutGrid,
+  Loader2,
   Mic,
   Pause,
   Play,
@@ -48,6 +51,19 @@ import type {
 } from "../types";
 
 type InspectorSubTab = "recorrido" | "resumen";
+
+interface AgentTraceStep {
+  step: string;
+  detail: string;
+  status: "ok" | "warn" | "info";
+  duration_ms?: number | null;
+}
+
+const THINKING_STAGES = [
+  "1. Leyendo contexto del paso y evidencia",
+  "2. Cruzando 87 reglas normativas",
+  "3. Evaluando respuesta y guardrails",
+];
 
 const SECONDARY_REASON_CHIPS = [
   "Sin agua en red",
@@ -158,10 +174,25 @@ export function InspectorWorkspace({
   const [copilotNormNotice, setCopilotNormNotice] = useState<string | null>(null);
   const [copilotResume, setCopilotResume] = useState<string | null>(null);
   const [copilotEngine, setCopilotEngine] = useState<string | null>(null);
+  const [copilotTrace, setCopilotTrace] = useState<AgentTraceStep[]>([]);
+  const [copilotLatencyMs, setCopilotLatencyMs] = useState<number | null>(null);
+  const [thinkingStage, setThinkingStage] = useState(0);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaTimerRef = useRef<number | null>(null);
   const agentAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!asking) {
+      setThinkingStage(0);
+      return;
+    }
+    setThinkingStage(0);
+    const id = window.setInterval(() => {
+      setThinkingStage((prev) => (prev < THINKING_STAGES.length - 1 ? prev + 1 : prev));
+    }, 550);
+    return () => window.clearInterval(id);
+  }, [asking]);
 
   useEffect(() => {
     return () => {
@@ -209,6 +240,8 @@ export function InspectorWorkspace({
     setCopilotNormNotice(null);
     setCopilotResume(null);
     setCopilotEngine(null);
+    setCopilotTrace([]);
+    setCopilotLatencyMs(null);
   }
 
   function handleActionAndReset(
@@ -231,6 +264,8 @@ export function InspectorWorkspace({
     engine?: string;
     safety_notice?: string | null;
     aviso_normativo?: string | null;
+    reasoning_steps?: AgentTraceStep[];
+    latency_ms?: number | null;
   }) {
     setCopilotReply(data.speech_reply);
     setCopilotCitations(data.citations ?? []);
@@ -238,6 +273,8 @@ export function InspectorWorkspace({
     setCopilotNormNotice(data.aviso_normativo ?? null);
     setCopilotResume(data.resume_prompt ?? null);
     setCopilotEngine(data.engine ?? null);
+    setCopilotTrace(Array.isArray(data.reasoning_steps) ? data.reasoning_steps : []);
+    setCopilotLatencyMs(typeof data.latency_ms === "number" ? data.latency_ms : null);
     onSpeakPrompt(data.speech_reply);
 
     if (data.args?.note) {
@@ -276,6 +313,8 @@ export function InspectorWorkspace({
     if (!session || !activeCtrl || !online) return false;
     setAsking(true);
     setPendingVoiceOutcome(null);
+    setCopilotTrace([]);
+    setCopilotLatencyMs(null);
     agentAbortRef.current?.abort();
     const controller = new AbortController();
     agentAbortRef.current = controller;
@@ -314,19 +353,30 @@ export function InspectorWorkspace({
 
   function runLocalVoiceRouter(transcript: string) {
     if (!activeCtrl) return;
+    const setOfflineTrace = (detail: string, status: "ok" | "warn" | "info" = "ok") => {
+      setCopilotEngine("LOCAL_OFFLINE");
+      setCopilotLatencyMs(1);
+      setCopilotTrace([
+        { step: "Router de voz offline", detail: transcript ? `Texto: "${transcript.slice(0, 90)}"` : "Sin voz detectada.", status: transcript ? "info" : "warn" },
+        { step: "Validación local de paso", detail, status },
+      ]);
+    };
     const lower = transcript.toLowerCase();
     if (!transcript) {
       setCopilotReply("No alcancé a escuchar bien. Intenta nuevamente.");
+      setOfflineTrace("Sin coincidencia; se solicitó repetir.", "warn");
       return;
     }
     if (lower.includes("repite") || lower.includes("escuchar")) {
       onSpeakPrompt(activeCtrl.voice_prompt);
       setCopilotReply(`Repetido: "${activeCtrl.voice_prompt}"`);
+      setOfflineTrace("Instrucción del paso repetida por voz.");
       return;
     }
     if (lower.includes("foto") || lower.includes("cámara") || lower.includes("camara")) {
       document.getElementById("inp-step-photo")?.focus();
       setCopilotReply(`Escuché "${transcript}". Toca "Tomar foto del paño" para capturar la evidencia.`);
+      setOfflineTrace("Foco movido a captura fotográfica.");
       return;
     }
     if (
@@ -334,6 +384,7 @@ export function InspectorWorkspace({
       activeCtrl.required_evidence.includes("AUDIO_TAP")
     ) {
       setCopilotReply(`Escuché "${transcript}". Iniciando prueba de golpe de 3 segundos.`);
+      setOfflineTrace("Prueba acústica disparada localmente.");
       onRecordTap(false);
       return;
     }
@@ -346,15 +397,18 @@ export function InspectorWorkspace({
       appendQuickChip(transcript);
       setPendingVoiceOutcome("OBSERVED");
       setCopilotReply(`Escuché "${transcript}". ¿Confirmo registrar un hallazgo con esa nota?`);
+      setOfflineTrace("Acción OBSERVED en espera de confirmación humana.", "info");
       return;
     }
     if (lower.includes("conforme") || lower.includes("listo") || lower === "ok") {
       setPendingVoiceOutcome("CONFORMANT");
       setCopilotReply(`Escuché "${transcript}". ¿Confirmo marcar este paso como Conforme?`);
+      setOfflineTrace("Acción CONFORMANT en espera de confirmación humana.", "info");
       return;
     }
     appendQuickChip(transcript);
     setCopilotReply(`Nota agregada por voz: "${transcript}".`);
+    setOfflineTrace("Nota agregada sin modificar estado del control.");
   }
 
   function startSpeechRecognitionFallback() {
@@ -1074,6 +1128,30 @@ export function InspectorWorkspace({
                             Preguntar
                           </button>
                         </form>
+                        {asking && (
+                          <div className="copilot-thinking" role="status" aria-live="polite">
+                            <div className="copilot-thinking-head">
+                              <Loader2 size={16} className="spin" aria-hidden="true" />
+                              <span>Águila pensando...</span>
+                            </div>
+                            <ol className="copilot-thinking-steps">
+                              {THINKING_STAGES.map((label, idx) => (
+                                <li
+                                  key={label}
+                                  className={
+                                    idx < thinkingStage
+                                      ? "is-done"
+                                      : idx === thinkingStage
+                                        ? "is-active"
+                                        : "is-pending"
+                                  }
+                                >
+                                  {label}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
                         {copilotReply && (
                           <div className="copilot-reply" role="status" aria-live="polite">
                             <p style={{ margin: 0 }}>{copilotReply}</p>
@@ -1081,10 +1159,44 @@ export function InspectorWorkspace({
                               <span className="copilot-engine-tag">
                                 {copilotEngine === "REMOTE_LLM"
                                   ? "Motor GPU (faena)"
-                                  : "Catálogo local determinista"}
+                                  : copilotEngine === "LOCAL_OFFLINE"
+                                    ? "Router local sin conexión"
+                                    : "Catálogo local determinista"}
                               </span>
                             )}
                           </div>
+                        )}
+                        {!asking && copilotTrace.length > 0 && (
+                          <details className="copilot-trace">
+                            <summary className="copilot-trace-summary">
+                              <span className="copilot-trace-title">
+                                <Cpu size={14} aria-hidden="true" />
+                                Razonamiento del agente · {copilotTrace.length} pasos
+                              </span>
+                              <span className="copilot-trace-meta">
+                                {copilotLatencyMs !== null && (
+                                  <span className="trace-ms">{copilotLatencyMs} ms</span>
+                                )}
+                                <ChevronRight size={14} className="copilot-trace-chevron" aria-hidden="true" />
+                              </span>
+                            </summary>
+                            <ol className="copilot-trace-list">
+                              {copilotTrace.map((item, idx) => (
+                                <li key={`${item.step}-${idx}`}>
+                                  <span className={`trace-dot ${item.status}`} aria-hidden="true" />
+                                  <div className="trace-body">
+                                    <div className="trace-head">
+                                      <strong>{item.step}</strong>
+                                      {typeof item.duration_ms === "number" && (
+                                        <span className="trace-ms">{item.duration_ms} ms</span>
+                                      )}
+                                    </div>
+                                    <p>{item.detail}</p>
+                                  </div>
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
                         )}
                         {copilotSafetyNotice && (
                           <div className="copilot-safety" role="alert">

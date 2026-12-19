@@ -1,14 +1,101 @@
+export const PHOTO_ANALYSIS_MAX_DIM = 640;
+export const PHOTO_MIN_SHARPNESS = 60;
+export const PHOTO_MOTION_BLUR_RATIO = 0.25;
+export const PHOTO_MOTION_MIN_AXIS_GRADIENT = 10;
+export const PHOTO_MOTION_MAX_SHARPNESS = 160;
+
+export interface PhotoQualityMetrics {
+  sharpness: number;
+  brightness: number;
+  motionRatio: number;
+  isAcceptable: boolean;
+  issues: string[];
+}
+
 export interface ClientPhotoCheck {
   blob: Blob;
   previewUrl: string;
   sizeBytes: number;
   sharpness: number;
   brightness: number;
+  motionRatio: number;
   isAcceptable: boolean;
   issues: string[];
 }
 
-/** Comprime a JPEG < 150 KB y evalúa brillo y nitidez por Laplaciano 2D en cliente. */
+/**
+ * Evalúa brillo, nitidez por varianza del Laplaciano 2D y desenfoque direccional
+ * por movimiento sobre un arreglo en escala de grises (0..255).
+ */
+export function analyzeGrayscaleQuality(
+  gray: Float32Array,
+  width: number,
+  height: number
+): PhotoQualityMetrics {
+  const totalPixels = width * height;
+  let sumB = 0;
+  for (let i = 0; i < totalPixels; i++) {
+    sumB += gray[i];
+  }
+  const brightness = totalPixels > 0 ? sumB / totalPixels : 0;
+
+  let sumLap = 0;
+  let sumLap2 = 0;
+  let sumGx = 0;
+  let sumGy = 0;
+  let count = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const idx = y * width + x;
+      const lap =
+        gray[idx - width] +
+        gray[idx + width] +
+        gray[idx - 1] +
+        gray[idx + 1] -
+        4 * gray[idx];
+      sumLap += lap;
+      sumLap2 += lap * lap;
+
+      const dx = gray[idx + 1] - gray[idx];
+      const dy = gray[idx + width] - gray[idx];
+      sumGx += dx * dx;
+      sumGy += dy * dy;
+      count++;
+    }
+  }
+
+  const meanLap = count > 0 ? sumLap / count : 0;
+  const sharpness = count > 0 ? sumLap2 / count - meanLap * meanLap : 0;
+  const gx = count > 0 ? sumGx / count : 0;
+  const gy = count > 0 ? sumGy / count : 0;
+  const minG = Math.min(gx, gy);
+  const maxG = Math.max(gx, gy);
+  const motionRatio = maxG > 1e-6 ? minG / maxG : 1;
+
+  const issues: string[] = [];
+  const isMotionBlurred =
+    motionRatio < PHOTO_MOTION_BLUR_RATIO &&
+    minG < PHOTO_MOTION_MIN_AXIS_GRADIENT &&
+    sharpness < PHOTO_MOTION_MAX_SHARPNESS;
+
+  if (isMotionBlurred) {
+    issues.push(`Foto movida (desenfoque por movimiento, ratio ${motionRatio.toFixed(2)})`);
+  } else if (sharpness < PHOTO_MIN_SHARPNESS) {
+    issues.push(`Baja nitidez (${sharpness.toFixed(1)} < ${PHOTO_MIN_SHARPNESS})`);
+  }
+  if (brightness < 30) issues.push(`Muy oscura (${brightness.toFixed(1)} < 30)`);
+  if (brightness > 245) issues.push(`Sobreexpuesta (${brightness.toFixed(1)} > 245)`);
+
+  return {
+    sharpness: Number(sharpness.toFixed(1)),
+    brightness: Number(brightness.toFixed(1)),
+    motionRatio: Number(motionRatio.toFixed(2)),
+    isAcceptable: issues.length === 0,
+    issues,
+  };
+}
+
+/** Comprime a JPEG < 150 KB y evalúa brillo, nitidez y desenfoque por movimiento en cliente. */
 export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promise<ClientPhotoCheck> {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   const maxDim = 1280;
@@ -27,9 +114,10 @@ export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promi
   if (!ctx) throw new Error("Canvas 2D no disponible.");
   ctx.drawImage(bitmap, 0, 0, w, h);
 
-  // Medir nitidez/brillo en copia reducida para velocidad en celular gama media-baja.
-  const qw = Math.min(320, w);
-  const qh = Math.max(3, Math.round((h / w) * qw));
+  // Reducir simétricamente a 640px máx. para evitar inflar nitidez por compresión de bordes borrosos.
+  const qScale = Math.min(1, PHOTO_ANALYSIS_MAX_DIM / Math.max(w, h));
+  const qw = Math.max(3, Math.round(w * qScale));
+  const qh = Math.max(3, Math.round(h * qScale));
   const qCanvas = document.createElement("canvas");
   qCanvas.width = qw;
   qCanvas.height = qh;
@@ -38,37 +126,14 @@ export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promi
   qCtx.drawImage(canvas, 0, 0, qw, qh);
   const { data } = qCtx.getImageData(0, 0, qw, qh);
   const gray = new Float32Array(qw * qh);
-  let sumB = 0;
   for (let i = 0; i < qw * qh; i++) {
-    const g = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-    gray[i] = g;
-    sumB += g;
+    gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
   }
-  const brightness = sumB / (qw * qh);
-
-  let sumLap = 0;
-  let sumLap2 = 0;
-  let count = 0;
-  for (let y = 1; y < qh - 1; y++) {
-    for (let x = 1; x < qw - 1; x++) {
-      const idx = y * qw + x;
-      const lap = gray[idx - qw] + gray[idx + qw] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx];
-      sumLap += lap;
-      sumLap2 += lap * lap;
-      count++;
-    }
-  }
-  const meanLap = count > 0 ? sumLap / count : 0;
-  const sharpness = count > 0 ? sumLap2 / count - meanLap * meanLap : 0;
-
-  const issues: string[] = [];
-  if (sharpness < 25) issues.push(`Baja nitidez (${sharpness.toFixed(1)} < 25)`);
-  if (brightness < 30) issues.push(`Muy oscura (${brightness.toFixed(1)} < 30)`);
-  if (brightness > 245) issues.push(`Sobreexpuesta (${brightness.toFixed(1)} > 245)`);
+  const quality = analyzeGrayscaleQuality(gray, qw, qh);
 
   let blob: Blob | null = null;
-  for (const quality of [0.8, 0.65, 0.5, 0.35]) {
-    blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
+  for (const qualityLevel of [0.8, 0.65, 0.5, 0.35]) {
+    blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", qualityLevel));
     if (blob && blob.size <= maxBytes) break;
   }
   if (!blob) throw new Error("No se pudo comprimir la fotografía.");
@@ -77,9 +142,10 @@ export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promi
     blob,
     previewUrl: URL.createObjectURL(blob),
     sizeBytes: blob.size,
-    sharpness: Number(sharpness.toFixed(1)),
-    brightness: Number(brightness.toFixed(1)),
-    isAcceptable: issues.length === 0,
-    issues,
+    sharpness: quality.sharpness,
+    brightness: quality.brightness,
+    motionRatio: quality.motionRatio,
+    isAcceptable: quality.isAcceptable,
+    issues: quality.issues,
   };
 }

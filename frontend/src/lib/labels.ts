@@ -261,6 +261,9 @@ export function formatPhotoIssues(issues: string[]): string {
   return issues
     .map((issue) => {
       const lower = issue.toLowerCase();
+      if (lower.includes("movid") || lower.includes("movimiento")) {
+        return "Foto movida: afirma el pulso y repite la toma";
+      }
       if (lower.includes("borros") || lower.includes("nitid") || lower.includes("blur")) {
         return "Imagen borrosa: apoya bien el pulso y acércate";
       }

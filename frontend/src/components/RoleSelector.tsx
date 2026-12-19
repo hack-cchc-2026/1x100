@@ -1,10 +1,7 @@
 import {
-  ArrowLeftRight,
   ClipboardCheck,
   HardHat,
   RefreshCw,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
 
 export type AppRole = "inspector" | "manager";
@@ -100,9 +97,9 @@ export function RoleGate({
         </div>
 
         <div className="role-gate-footer">
-          <span className={`status-dot-pill ${online ? "online" : "offline"}`}>
-            {online ? <Wifi size={15} /> : <WifiOff size={15} />}
-            {online ? "En línea" : "Sin señal (modo terreno)"}
+          <span className={`status-indicator ${online ? "online" : "offline"}`}>
+            <span className="status-dot" aria-hidden="true" />
+            {online ? "EN LÍNEA" : "OFFLINE (MODO TERRENO)"}
           </span>
           <p className="role-gate-note">
             Águila · Visión de altura para la obra
@@ -145,23 +142,13 @@ export function AppHeader({
           <img
             src="/icon-aguila.svg"
             alt="Águila"
-            width={28}
-            height={28}
+            width={24}
+            height={24}
             className="header-brand-icon"
           />
-          <span className="role-chip">
-            {isInspector ? <HardHat size={15} /> : <ClipboardCheck size={15} />}
-            {isInspector ? "Inspector" : "Encargado"}
+          <span className="header-role-tag">
+            {isInspector ? "INSPECTOR" : "ENCARGADO"}
           </span>
-          <button
-            type="button"
-            className="btn-switch-role"
-            onClick={onChangeRole}
-            aria-label="Salir de la vista actual"
-          >
-            <ArrowLeftRight size={14} />
-            Salir
-          </button>
         </div>
 
         <div className="header-right">
@@ -173,17 +160,25 @@ export function AppHeader({
               disabled={!online}
               aria-label={`Cola pendiente: ${pendingOpsCount} operaciones`}
             >
-              <RefreshCw size={13} />
-              Cola {pendingOpsCount}
+              <RefreshCw size={12} aria-hidden="true" />
+              COLA {pendingOpsCount}
             </button>
           )}
           <span
-            className={`status-dot-pill ${online ? "online" : "offline"}`}
+            className={`status-indicator ${online ? "online" : "offline"}`}
             aria-live="polite"
           >
-            {online ? <Wifi size={14} /> : <WifiOff size={14} />}
-            {online ? "En línea" : "Offline"}
+            <span className="status-dot" aria-hidden="true" />
+            {online ? "EN LÍNEA" : "OFFLINE"}
           </span>
+          <button
+            type="button"
+            className="btn-switch-role"
+            onClick={onChangeRole}
+            aria-label="Salir de la vista actual"
+          >
+            Salir
+          </button>
         </div>
       </div>
     </header>

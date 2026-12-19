@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   AudioWaveform,
-  ChevronDown,
   ClipboardCheck,
   FileText,
   HardHat,
@@ -15,7 +14,8 @@ interface LandingPageProps {
 }
 
 /**
- * Portada comercial de Águila (Cordillera & Obra) con acceso directo a /app.
+ * Portada comercial de Aguila (Opcion B: Basalto y Caliza Alternado)
+ * con acceso directo a la aplicacion de terreno /app.
  */
 export function LandingPage({ onStartDemo }: LandingPageProps) {
   return (
@@ -23,40 +23,49 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
       <header className="landing-nav">
         <div className="landing-container landing-nav-inner">
           <a href="#inicio" className="landing-brand">
-            <img src="/icon-aguila.svg" alt="" width={34} height={34} />
-            <span>Águila</span>
-            <span className="landing-brand-tag">Inspección de obra</span>
+            <img src="/icon-aguila.svg" alt="" width={30} height={30} />
+            <span>
+              Águila<span className="landing-brand-dot">.</span>
+            </span>
           </a>
-          <button
-            type="button"
-            className="landing-nav-cta"
-            onClick={onStartDemo}
-          >
-            Iniciar Demo
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
+
+          <nav className="landing-nav-links" aria-label="Secciones de la portada">
+            <a href="#flujo">01/FLUJO</a>
+            <a href="#problema">02/DATOS</a>
+            <a href="#terreno">03/TERRENO</a>
+          </nav>
+
+          <div className="landing-nav-right">
+            <span className="landing-nav-status" aria-label="Disponible sin conexión">
+              <span className="landing-status-dot" aria-hidden="true" />
+              OFFLINE READY
+            </span>
+            <button
+              type="button"
+              className="landing-nav-cta"
+              onClick={onStartDemo}
+            >
+              Iniciar Demo
+            </button>
+          </div>
         </div>
       </header>
 
       <main id="inicio">
         <section className="landing-hero">
-          <div className="landing-container landing-hero-grid">
+          <div className="landing-hero-grid-overlay" aria-hidden="true" />
+          <div className="landing-container landing-hero-inner">
             <div className="landing-hero-copy">
-              <div className="landing-eyebrow">
-                <ShieldCheck size={15} aria-hidden="true" />
-                Control de calidad en terreno
-              </div>
               <h1 className="landing-title">
                 Inspección de obra con{" "}
                 <span className="landing-title-accent">visión de altura</span>,
-                incluso sin señal
+                incluso sin señal.
               </h1>
               <p className="landing-lead">
-                Copiloto de inspección integral en terreno que convierte tus
-                planos PDF en recorridos guiados, respalda cada observación con
-                evidencia objetiva y deja la decisión final en manos del
-                Encargado de Obra. Primera versión enfocada en obra fina y
-                terminaciones.
+                Copiloto integral de terreno que convierte planos PDF en
+                recorridos guiados, respalda cada observación con evidencia
+                objetiva y exige validación humana del Encargado de Obra.
+                Primera versión enfocada en obra fina y terminaciones.
               </p>
               <div className="landing-actions">
                 <button
@@ -64,85 +73,85 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                   className="landing-btn-primary"
                   onClick={onStartDemo}
                 >
-                  Iniciar Demo
-                  <ArrowRight size={18} aria-hidden="true" />
+                  Abrir /app ahora
+                  <ArrowRight size={17} aria-hidden="true" />
                 </button>
-                <a href="#como-funciona" className="landing-btn-secondary">
-                  Quiero saber más
-                  <ChevronDown size={18} aria-hidden="true" />
+                <a href="#flujo" className="landing-btn-secondary">
+                  Ver flujo en 3 pasos
                 </a>
+              </div>
+              <div className="landing-spec-strip" aria-label="Capacidades técnicas clave">
+                <span>87 REGLAS LOCALES</span>
+                <span>640PX NITIDEZ + MOVIMIENTO</span>
+                <span>CIERRE HUMANO OBLIGATORIO</span>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="flow-strip-section" aria-label="Recorrido Águila en tres pasos">
+        <section id="flujo" className="landing-band band-caliza">
           <div className="landing-container">
-            <aside className="hero-flow-card">
-              <div className="hero-flow-head">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                  <img
-                    src="/aguila-avatar.jpg"
-                    alt="Copiloto Águila"
-                    width={36}
-                    height={36}
-                    className="copilot-avatar-sm"
-                  />
-                  <span>Flujo de inspección trazable</span>
-                </span>
-                <span className="badge ok">Funciona sin señal</span>
+            <div className="landing-band-header">
+              <div>
+                <p className="landing-kicker">01 / Flujo de inspección</p>
+                <h2 className="landing-h2">
+                  Tres etapas con trazabilidad completa
+                </h2>
               </div>
-              <ol className="hero-flow-list">
-                <li className="hero-flow-item">
-                  <span className="hero-flow-icon" aria-hidden="true">
-                    <FileText size={20} />
-                  </span>
-                  <div>
-                    <strong>1. Plano PDF → alcance claro</strong>
-                    <span>
-                      Identifica los recintos desde tu plano y define la pauta
-                      completa de controles antes de entrar a terreno.
-                    </span>
-                  </div>
-                </li>
-                <li className="hero-flow-item accent">
-                  <span className="hero-flow-icon" aria-hidden="true">
-                    <AudioWaveform size={20} />
-                  </span>
-                  <div>
-                    <strong>2. Terreno con una mano y sin red</strong>
-                    <span>
-                      Voz guiada, prueba rápida de golpes y fotos nítidas y
-                      livianas guardadas en el mismo equipo.
-                    </span>
-                  </div>
-                </li>
-                <li className="hero-flow-item manager">
-                  <span className="hero-flow-icon" aria-hidden="true">
-                    <ClipboardCheck size={20} />
-                  </span>
-                  <div>
-                    <strong>3. Bandeja del Encargado</strong>
-                    <span>
-                      Comparación Antes vs. Después, referencia normativa y
-                      cierre validado por una persona.
-                    </span>
-                  </div>
-                </li>
-              </ol>
-            </aside>
+              <span className="landing-scope-tag">
+                MVP: obra fina y terminaciones
+              </span>
+            </div>
+
+            <div className="landing-grid-3">
+              <article className="step-card">
+                <div className="step-card-top">
+                  <span className="step-index">01 · INPUT</span>
+                  <FileText size={18} aria-hidden="true" className="step-icon" />
+                </div>
+                <h3>Plano PDF</h3>
+                <p>
+                  Identifica recintos desde tu plano y arma la pauta de
+                  controles antes de bajar a subterráneos o pisos sin señal.
+                </p>
+              </article>
+
+              <article className="step-card">
+                <div className="step-card-top">
+                  <span className="step-index">02 · EDGE</span>
+                  <AudioWaveform size={18} aria-hidden="true" className="step-icon" />
+                </div>
+                <h3>Terreno sin red</h3>
+                <p>
+                  Voz guiada con el copiloto, prueba acústica FFT de 3 s y
+                  chequeo de nitidez a 640px guardado directo en el teléfono.
+                </p>
+              </article>
+
+              <article className="step-card step-card-manager">
+                <div className="step-card-top">
+                  <span className="step-index manager">03 · REVIEW</span>
+                  <ClipboardCheck size={18} aria-hidden="true" className="step-icon manager" />
+                </div>
+                <h3>Bandeja del Encargado</h3>
+                <p>
+                  Comparación Antes vs. Después, referencia normativa y firma
+                  humana obligatoria para aprobar o reabrir cada cierre.
+                </p>
+              </article>
+            </div>
           </div>
         </section>
 
-        <section id="como-funciona" className="landing-section surface-white">
+        <section id="problema" className="landing-band band-dark">
           <div className="landing-container">
             <div className="landing-section-head">
-              <span className="landing-kicker">El problema en obra</span>
-              <h2 className="landing-h2">
+              <p className="landing-kicker dark">02 / Evidencia del problema en Chile</p>
+              <h2 className="landing-h2 dark">
                 Las fallas que no se detectan a tiempo cuestan caro en plazo,
                 retrabajos y postventa
               </h2>
-              <p className="landing-section-desc">
+              <p className="landing-section-desc dark">
                 Entre subterráneos sin cobertura, ~50% de rotación laboral anual
                 (INE) y hasta 70% de subcontratación en obra fina, depender de
                 planillas y fotos sueltas deja a la obra sin respaldo frente a
@@ -150,109 +159,104 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
               </p>
             </div>
 
-            <div className="landing-grid-3">
-              <article className="stat-card">
-                <div className="stat-value">22%</div>
-                <div className="stat-label">
+            <div className="telemetry-stats" role="list">
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">22%</div>
+                <div className="telemetry-label">
                   Partidas con retrabajo en obra fina
                 </div>
-                <div className="stat-source">
-                  Costo evitable con control temprano · Matrix Consulting / CChC
+                <div className="telemetry-source">
+                  Matrix Consulting / CChC
                 </div>
               </article>
-              <article className="stat-card">
-                <div className="stat-value">90%</div>
-                <div className="stat-label">
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">90%</div>
+                <div className="telemetry-label">
                   Proyectos con fallas críticas en postventa
                 </div>
-                <div className="stat-source">
-                  Primeros 3 años post-entrega · PlanOK · Art. 18 LGUC
+                <div className="telemetry-source">
+                  PlanOK · Art. 18 LGUC
                 </div>
               </article>
-              <article className="stat-card">
-                <div className="stat-value">5%–12%</div>
-                <div className="stat-label">
+              <article className="telemetry-cell" role="listitem">
+                <div className="telemetry-value">5% a 12%</div>
+                <div className="telemetry-label">
                   Costo estimado de no-calidad y retrabajos
                 </div>
-                <div className="stat-source">
-                  Sobre la producción total · Serpell y Alarcón, UC
+                <div className="telemetry-source">
+                  Serpell y Alarcón, UC
                 </div>
               </article>
             </div>
           </div>
         </section>
 
-        <section className="landing-section">
+        <section className="landing-band band-caliza">
           <div className="landing-container">
             <div className="landing-section-head">
-              <span className="landing-kicker">Cómo funciona</span>
+              <p className="landing-kicker">03 / Roles y trazabilidad</p>
               <h2 className="landing-h2">
                 Dos roles separados, una misma evidencia inmutable
               </h2>
               <p className="landing-section-desc">
                 Diseñado para luz de sol directa, guantes y señal intermitente.
-                Cada control y fotografía queda como evidencia inmutable con
-                fecha y respaldo, sin sobrescribir el registro original.
+                Cada control y fotografía queda fechado y respaldado sin
+                sobrescribir el registro original.
               </p>
             </div>
 
-            <div className="landing-grid-3">
-              <article className="feature-card">
-                <div className="feature-icon" aria-hidden="true">
-                  <HardHat size={22} />
+            <div className="editorial-columns">
+              <article className="editorial-col">
+                <div className="editorial-col-head">
+                  <HardHat size={18} aria-hidden="true" />
+                  <span>Inspector en terreno</span>
                 </div>
-                <h3>Inspector en terreno</h3>
                 <p>
-                  Recorre cada recinto paso a paso con botones grandes al alcance
-                  del pulgar, guía por voz, notas rápidas sin teclado y respaldo
-                  automático sin duplicar registros ante cortes de red.
+                  Recorre cada recinto paso a paso con botones amplios al
+                  alcance del pulgar, guía por voz, notas rápidas sin teclado y
+                  sincronización sin duplicados al volver la señal.
                 </p>
               </article>
-              <article className="feature-card">
-                <div className="feature-icon" aria-hidden="true">
-                  <ClipboardCheck size={22} />
+              <article className="editorial-col">
+                <div className="editorial-col-head">
+                  <ClipboardCheck size={18} aria-hidden="true" />
+                  <span>Encargado de Obra</span>
                 </div>
-                <h3>Encargado de Obra</h3>
                 <p>
                   Recibe informes versionados (parciales o completos), revisa
-                  evidencia Antes vs. Después lado a lado y aprueba o reabre cada
-                  cierre con fundamento humano obligatorio.
+                  evidencia Antes vs. Después lado a lado y aprueba o reabre
+                  cada cierre con fundamento humano obligatorio.
                 </p>
               </article>
-              <article className="feature-card">
-                <div className="feature-icon" aria-hidden="true">
-                  <ShieldCheck size={22} />
+              <article className="editorial-col">
+                <div className="editorial-col-head">
+                  <ShieldCheck size={18} aria-hidden="true" />
+                  <span>Respaldo normativo</span>
                 </div>
-                <h3>Respaldo normativo</h3>
                 <p>
                   Conecta cada observación con criterios chilenos de referencia
-                  (CDT, OGUC, RIC y RIDAA). La asistencia apoya la revisión, pero
-                  ningún hallazgo se cierra por sí solo.
+                  (CDT, OGUC, RIC y RIDAA). La asistencia apoya la revisión,
+                  pero ningún hallazgo se cierra por sí solo.
                 </p>
               </article>
             </div>
           </div>
         </section>
 
-        <section className="landing-section surface-white">
+        <section id="terreno" className="landing-band band-dark">
           <div className="landing-container">
             <div className="landing-section-head">
-              <span className="landing-kicker">Hecho para la realidad de faena</span>
-              <h2 className="landing-h2">
+              <p className="landing-kicker dark">04 / Realidad de faena</p>
+              <h2 className="landing-h2 dark">
                 Sin renovar celulares, sin depender de internet y con privacidad
                 total
               </h2>
-              <p className="landing-section-desc">
-                Un sistema preparado para adaptarse al día a día de tu obra,
-                desde los equipos de terreno hasta el resguardo de tus
-                documentos.
-              </p>
             </div>
 
             <div className="landing-grid-2">
-              <article className="arch-card">
+              <article className="dark-panel">
                 <h3>
-                  <WifiOff size={20} aria-hidden="true" />
+                  <WifiOff size={18} aria-hidden="true" />
                   Funciona en los celulares que tu obra ya usa
                 </h3>
                 <ul>
@@ -261,18 +265,18 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                     equipos de gama alta.
                   </li>
                   <li>
-                    Recorre subterráneos y pisos sin señal con planos, voz guiada
-                    y fotos validadas.
+                    Recorre subterráneos y pisos sin señal con planos, voz
+                    guiada y fotos validadas a 640px.
                   </li>
                   <li>
-                    Respalda y sincroniza automáticamente al volver la cobertura,
-                    sin perder registros.
+                    Respalda y sincroniza automáticamente al volver la
+                    cobertura, sin perder registros.
                   </li>
                 </ul>
               </article>
-              <article className="arch-card edge">
+              <article className="dark-panel accent">
                 <h3>
-                  <ShieldCheck size={20} aria-hidden="true" />
+                  <ShieldCheck size={18} aria-hidden="true" />
                   Control y resguardo para tu constructora
                 </h3>
                 <ul>
@@ -285,8 +289,8 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                     consulta en terreno.
                   </li>
                   <li>
-                    Cero cierres automáticos: la IA asiste, pero el Encargado de
-                    Obra valida y decide.
+                    Cero cierres automáticos: la IA asiste, pero el Encargado
+                    de Obra valida y decide.
                   </li>
                 </ul>
               </article>
@@ -294,34 +298,43 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
           </div>
         </section>
 
-        <section className="landing-section">
-          <div className="landing-container">
-            <div className="landing-cta-band">
+        <section className="landing-cta-strip">
+          <div className="landing-container landing-cta-inner">
+            <div>
               <h2>Pruébalo ahora desde tu celular</h2>
               <p>
                 Recorre el flujo completo de Inspector en terreno (incluyendo
-                importación de plano PDF y modo sin señal) y valida el cierre en
-                la Bandeja del Encargado.
+                importación de plano PDF y modo sin señal) y valida el cierre
+                en la Bandeja del Encargado.
               </p>
-              <button
-                type="button"
-                className="landing-btn-primary"
-                onClick={onStartDemo}
-              >
-                Iniciar Demo
-                <ArrowRight size={18} aria-hidden="true" />
-              </button>
             </div>
+            <button
+              type="button"
+              className="landing-btn-basalt"
+              onClick={onStartDemo}
+            >
+              Iniciar Demo
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
           </div>
         </section>
       </main>
 
       <footer className="landing-footer">
         <div className="landing-container landing-footer-inner">
-          <span>
+          <span className="landing-footer-brand">
+            <img
+              src="/aguila-avatar.jpg"
+              alt=""
+              width={26}
+              height={26}
+              className="landing-footer-avatar"
+            />
             <strong>Águila</strong> · Visión de altura para la obra
           </span>
-          <span>Inspección integral con validación humana</span>
+          <span className="landing-footer-mono">
+            Inspección integral con validación humana
+          </span>
         </div>
       </footer>
     </div>

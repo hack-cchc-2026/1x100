@@ -785,9 +785,8 @@ export function InspectorWorkspace({
                       aria-label={`Control activo: ${activeCtrl.title}`}
                     >
                       <div className="task-meta-row">
-                        <span className="task-cat-badge">
-                          {renderCategoryIcon(catMeta.category)}
-                          {catMeta.label}
+                        <span className="task-meta-mono">
+                          {(activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)).toUpperCase()} · {String(currentStepNumber).padStart(2, "0")}/{String(session.metrics.applicable_a).padStart(2, "0")}
                         </span>
                         <span
                           className={`badge ${
@@ -795,9 +794,6 @@ export function InspectorWorkspace({
                           }`}
                         >
                           {formatSeverity(activeCtrl.severity)}
-                        </span>
-                        <span className="task-room-label">
-                          {activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}
                         </span>
                       </div>
 
@@ -922,50 +918,58 @@ export function InspectorWorkspace({
                         )}
 
                         <div>
-                          <label
-                            className={`capture-tile ${
-                              photoCheck
-                                ? photoCheck.isAcceptable
-                                  ? "done"
-                                  : "warn"
-                                : ""
-                            }`}
-                            htmlFor="inp-step-photo"
-                          >
-                            <input
-                              id="inp-step-photo"
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              className="sr-only"
-                              onChange={onPhotoPick}
-                            />
-                            <span className="capture-tile-icon" aria-hidden="true">
-                              <Camera size={22} />
-                            </span>
-                            <span className="capture-tile-text">
-                              <span className="capture-tile-title">
-                                {photoCheck
-                                  ? photoCheck.isAcceptable
-                                    ? "Foto lista · Tocar para repetir"
-                                    : "Foto insuficiente · Repetir"
-                                  : "Tomar foto del paño"}
+                          <input
+                            id="inp-step-photo"
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            className="sr-only"
+                            onChange={onPhotoPick}
+                          />
+                          {!photoCheck ? (
+                            <label className="capture-tile" htmlFor="inp-step-photo">
+                              <span className="capture-tile-icon" aria-hidden="true">
+                                <Camera size={22} />
                               </span>
-                              <span className="capture-tile-sub" aria-live="polite">
-                                {photoCheck
-                                  ? photoCheck.isAcceptable
-                                    ? `${Math.round(photoCheck.sizeBytes / 1024)} KB · Buena nitidez`
-                                    : formatPhotoIssues(photoCheck.issues)
-                                  : "Usa buena luz y encuadra toda la zona."}
+                              <span className="capture-tile-text">
+                                <span className="capture-tile-title">
+                                  Tomar foto del paño
+                                </span>
+                                <span className="capture-tile-sub" aria-live="polite">
+                                  Usa buena luz y encuadra toda la zona.
+                                </span>
                               </span>
-                            </span>
-                          </label>
-                          {photoCheck && (
-                            <div className="photo-preview-frame">
-                              <img
-                                src={photoCheck.previewUrl}
-                                alt={`${activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}, ${activeCtrl.title}, captura actual`}
-                              />
+                            </label>
+                          ) : (
+                            <div className={`photo-evidence-frame ${photoCheck.isAcceptable ? "ok" : "warn"}`}>
+                              <div className="photo-evidence-media">
+                                <img
+                                  src={photoCheck.previewUrl}
+                                  alt={`${activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)}, ${activeCtrl.title}, captura actual`}
+                                />
+                                <label htmlFor="inp-step-photo" className="photo-retake-btn">
+                                  <Camera size={14} aria-hidden="true" />
+                                  Repetir
+                                </label>
+                              </div>
+                              <div
+                                className={`photo-telemetry-bar ${photoCheck.isAcceptable ? "ok" : "warn"}`}
+                                aria-live="polite"
+                              >
+                                {photoCheck.isAcceptable ? (
+                                  <>
+                                    <span>
+                                      640PX · NIT {photoCheck.sharpness} · {Math.round(photoCheck.sizeBytes / 1024)} KB
+                                    </span>
+                                    <strong>OK</strong>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>{formatPhotoIssues(photoCheck.issues)}</span>
+                                    <strong>REPETIR</strong>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1582,16 +1586,16 @@ export function InspectorWorkspace({
             className={`nav-item ${subTab === "recorrido" ? "active" : ""}`}
             onClick={() => setSubTab("recorrido")}
           >
-            <ClipboardList size={20} />
-            <span>Recorrido</span>
+            <ClipboardList size={18} />
+            <span>01 · Recorrido</span>
           </button>
           <button
             type="button"
             className={`nav-item ${subTab === "resumen" ? "active" : ""}`}
             onClick={() => setSubTab("resumen")}
           >
-            <FileCheck2 size={20} />
-            <span>Resumen</span>
+            <FileCheck2 size={18} />
+            <span>02 · Resumen</span>
             {session && session.metrics.pending_p > 0 && (
               <span className="nav-badge">{session.metrics.pending_p}</span>
             )}

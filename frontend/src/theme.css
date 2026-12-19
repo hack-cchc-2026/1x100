@@ -1,23 +1,35 @@
 /* =====================================================================
-   Águila 2.0 — Paleta "Cordillera & Obra"
-   Intersección entre el hábitat del águila mora andina y la faena chilena.
+   Aguila 2.0: Sistema Visual "Basalto y Caliza" (docs/BRAND.md)
+   Portada alternada (Noche / Caliza) + app de terreno claro alto contraste.
    Contrastes verificados WCAG AA/AAA para lectura bajo sol directo.
    ===================================================================== */
 :root {
-  --brand-primary: #1c262e;         /* Plumaje Pizarra / Hormigón Oscuro (>15:1 sobre blanco) */
-  --brand-primary-strong: #11181e;  /* Basalto Cordillera */
-  --brand-primary-soft: #e7ecef;    /* Neblina Andina */
-  --brand-accent: #b45309;          /* Ocre Pico / Seguridad Obra (>5:1 sobre blanco) */
-  --brand-accent-bright: #eab308;   /* Iris Dorado (solo sobre fondos oscuros #1c262e) */
+  /* Tipografia (fallback limpio offline) */
+  --font-display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Bandas oscuras tecnicas (Landing /) */
+  --brand-night: #0d141b;
+  --brand-night-surface: #111b24;
+  --brand-night-border: #1e2c3b;
+  --brand-night-border-strong: #223242;
+
+  /* Identidad primaria y acentos */
+  --brand-primary: #142029;         /* Basalto (>15:1 sobre blanco) */
+  --brand-primary-strong: #0d141b;  /* Noche */
+  --brand-primary-soft: #e8edf0;    /* Neblina */
+  --brand-accent: #b45309;          /* Ocre Obra (>5:1 sobre blanco) */
+  --brand-accent-bright: #eab308;   /* Iris Dorado (solo sobre fondos oscuros) */
   --brand-accent-soft: #fdf3e3;     /* Arena Seca */
 
-  /* Diferenciación sutil por rol */
-  --role-inspector-accent: #1c262e;
-  --role-inspector-tint: #e7ecef;
-  --role-manager-accent: #24473b;   /* Ciprés Andino */
+  /* Diferenciacion por rol */
+  --role-inspector-accent: #142029;
+  --role-inspector-tint: #e8edf0;
+  --role-manager-accent: #24473b;   /* Cipres Andino */
   --role-manager-tint: #e5efea;
 
-  /* Diferenciación visual por tipo de tarea */
+  /* Diferenciacion por tipo de tarea */
   --task-acoustic-accent: #6d28d9;
   --task-acoustic-soft: #f3eeff;
   --task-physical-accent: #b45309;
@@ -25,49 +37,51 @@
   --task-visual-accent: #1d4e89;
   --task-visual-soft: #e6f0fa;
 
-  /* Superficies y luminancia anti-deslumbramiento bajo sol directo */
-  --surface-canvas: #efece6;        /* Piedra Caliza / Yeso Cálido */
+  /* Superficies claras minerales (anti-deslumbramiento en terreno) */
+  --surface-caliza: #faf7f2;
+  --surface-canvas: #efece6;        /* Piedra */
   --surface-card: #ffffff;
-  --surface-subtle: #f7f5f0;        /* Hormigón Claro */
+  --surface-subtle: #f3efe8;        /* Piedra Clara */
   --surface-elevated: #ffffff;
-  --border-subtle: #d5d0c5;         /* Junta Mineral */
-  --border-strong: #9c9689;
+  --border-subtle: #dfd6c7;         /* Junta Mineral 1px */
+  --border-strong: #b9afa0;         /* Borde Enfatico 1px */
 
-  /* Tintas (contraste >7:1 en texto clave sobre blanco y caliza) */
-  --ink-primary: #11181e;
+  /* Tintas */
+  --ink-primary: #142029;
   --ink-secondary: #2e3842;
-  --ink-muted: #4b5563;
-  --ink-on-dark: #ffffff;
+  --ink-muted: #5a5348;
+  --ink-on-dark: #ebf1f5;
+  --ink-on-dark-muted: #9eb0c2;
 
-  /* Estados semánticos fijos de obra (no dependen de la marca) */
+  /* Estados semanticos fijos de obra */
   --status-ok: #15803d;
-  --status-ok-bg: #dcfce7;
+  --status-ok-bg: #f0fdf4;
   --status-warn: #a16207;
-  --status-warn-bg: #fef3c7;
+  --status-warn-bg: #fef9c3;
   --status-danger: #b91c1c;
-  --status-danger-bg: #fee2e2;
+  --status-danger-bg: #fef2f2;
   --status-info: #1d4ed8;
-  --status-info-bg: #dbeafe;
+  --status-info-bg: #eff6ff;
 
-  /* Escala modular 4/8px y radios */
+  /* Escala modular 4/8px y radios tecnicos */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-pill: 999px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 6px;
 
-  /* Tipografía fluida (mínimo 16px en cuerpo legible en terreno) */
-  --text-base: clamp(1rem, 0.96rem + 0.25vw, 1.0625rem);
-  --text-lg: clamp(1.125rem, 1.05rem + 0.4vw, 1.25rem);
-  --text-xl: clamp(1.25rem, 1.15rem + 0.6vw, 1.5rem);
+  /* Tipografia fluida (minimo 16px en cuerpo legible en terreno) */
+  --text-base: clamp(1rem, 0.96rem + 0.2vw, 1.0625rem);
+  --text-lg: clamp(1.125rem, 1.05rem + 0.35vw, 1.25rem);
+  --text-xl: clamp(1.25rem, 1.15rem + 0.5vw, 1.45rem);
 
-  /* Curvas de transición */
+  /* Curvas y elevacion sutil */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-card: 0 2px 8px rgba(17, 24, 30, 0.06), 0 1px 2px rgba(17, 24, 30, 0.08);
-  --shadow-active: 0 10px 26px rgba(17, 24, 30, 0.11), 0 2px 6px rgba(17, 24, 30, 0.07);
+  --shadow-card: 0 1px 2px rgba(13, 20, 27, 0.04);
+  --shadow-active: 0 4px 12px rgba(13, 20, 27, 0.08);
 }

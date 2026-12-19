@@ -62,7 +62,7 @@ interface AgentTraceStep {
 
 const THINKING_STAGES = [
   "1. Leyendo contexto del paso y evidencia",
-  "2. Cruzando 87 reglas normativas",
+  "2. Cruzando 114 reglas normativas",
   "3. Evaluando respuesta y guardrails",
 ];
 

@@ -233,3 +233,68 @@ def test_bano_accesible_a21_bars_range_and_visual_part() -> None:
             "OGUC-A27": {"valores": {"altura_accesorio_inodoro_m": value}},
         })))
         assert res["OGUC-A27"]["outcome"] == expected, value
+
+
+ZONA_HUMEDA = "ELECTRICIDAD_ZONA_HUMEDA"
+
+
+def test_zona_humeda_es_control_del_bano_con_reglas_ric() -> None:
+    proto = load_inspection_protocols(REPO_ROOT / "config" / "inspection_protocols.yaml").value
+    step = next(s for s in proto.rooms["BANO_PRINCIPAL"].steps if s.step_code == ZONA_HUMEDA)
+    assert step.title.startswith("Interruptores y luminarias en zona húmeda")
+    assert [c.rule_id for c in CONFIG.steps[ZONA_HUMEDA]] == ["RIC-E01", "RIC-E02", "RIC-L17"]
+    # Opcional: el mismo texto invita a marcar No aplica.
+    assert "No aplica" in step.voice_prompt
+
+
+def test_textos_electricos_no_instruyen_manipular_la_instalacion() -> None:
+    proto = load_inspection_protocols(REPO_ROOT / "config" / "inspection_protocols.yaml").value
+    step = next(s for s in proto.rooms["BANO_PRINCIPAL"].steps if s.step_code == ZONA_HUMEDA)
+    textos = [step.voice_prompt, *(c.guia for c in CONFIG.steps[ZONA_HUMEDA])]
+    prohibido = ("abre ", "abrir la", "desmonta la", "toca el", "toca los", "tester", "presiona", "mide la tensión")
+    for texto in textos:
+        bajo = texto.lower()
+        assert not any(p in bajo for p in prohibido), texto
+    assert "no toques cables" in step.voice_prompt.lower()
+    assert "pruebas eléctricas" in step.voice_prompt.lower()
+
+
+def test_zona_humeda_nunca_sugiere_cumple() -> None:
+    # Sin datos: las tres reglas (mixtas o documental) quedan en revisión.
+    res = _by_rule(evaluate_step(CONFIG, CATALOG, ZONA_HUMEDA, {}))
+    assert set(res) == {"RIC-E01", "RIC-E02", "RIC-L17"}
+    assert {r["outcome"] for r in res.values()} == {"REQUIERE_REVISION"}
+    assert all(r["is_suggestion"] and r["is_draft"] for r in res.values())
+    assert "documental" in res["RIC-E02"]["motivo"].lower()
+    assert "mixta" in res["RIC-L17"]["motivo"].lower()
+    # Aplicabilidad mixta: lo marcado como no aplica sale, el resto sigue en revisión.
+    mixed = _by_rule(evaluate_step(CONFIG, CATALOG, ZONA_HUMEDA, parse_rule_inputs({
+        "RIC-E01": {"aplica": False},
+        "RIC-L17": {"aplica": True},
+    })))
+    assert mixed["RIC-E01"]["outcome"] == "NO_APLICA"
+    assert mixed["RIC-E02"]["outcome"] == "REQUIERE_REVISION"
+    assert mixed["RIC-L17"]["outcome"] == "REQUIERE_REVISION"
+    # No hay medidas que el inspector pueda ingresar.
+    with pytest.raises(ValueError):
+        evaluate_step(CONFIG, CATALOG, ZONA_HUMEDA, parse_rule_inputs({
+            "RIC-L17": {"valores": {"ip": 44}},
+        }))
+
+
+def test_zona_humeda_marcable_no_aplica_en_visita(tmp_path: Path) -> None:
+    app = _make_app(tmp_path)
+    with TestClient(app) as client:
+        s = client.post(
+            "/api/v1/sessions",
+            json={"session_id": "ses_zh", "unit_id": "DEPTO-303", "room_codes": ["BANO_PRINCIPAL"]},
+        ).json()
+        ctrl = next(c for c in s["controls"] if c["step_code"] == ZONA_HUMEDA)
+        r = client.post(
+            f"/api/v1/sessions/ses_zh/controls/{ctrl['instance_id']}/evaluate",
+            data={"op_id": "op_zh_na", "outcome": "NOT_APPLICABLE",
+                  "reason": "Sin interruptores ni luminarias cerca de tina o lavamanos."},
+        )
+        assert r.status_code == 201
+        assert r.json()["normative_checks"] == []
+        assert r.json()["metrics"]["not_applicable_na"] == 1

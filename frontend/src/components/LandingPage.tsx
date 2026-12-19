@@ -81,7 +81,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 </a>
               </div>
               <div className="landing-spec-strip" aria-label="Capacidades técnicas clave">
-                <span>87 REGLAS LOCALES</span>
+                <span>114 REGLAS LOCALES</span>
                 <span>640PX NITIDEZ + MOVIMIENTO</span>
                 <span>CIERRE HUMANO OBLIGATORIO</span>
               </div>

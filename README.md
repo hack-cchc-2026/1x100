@@ -25,7 +25,7 @@ Las **constructoras medianas residenciales en Chile (5–20 obras activas)** pie
 
 | Capa | Construido por el equipo 1X100 (propio) | Librerías / servicios de terceros |
 | :--- | :--- | :--- |
-| **Motor de inspección (`aguila/domain/`)** | Máquina de estados R3 (`A = C + O + P`), entrecruce normativo por control (`normative_checks.py`), agente de soluciones con SLA/calendario (`remediation.py`), FFT acústico, calidad de foto, bóveda `SHA-256` y catálogo local de **87 reglas** (`normativa_catalog.py`). | Python 3.12, FastAPI, Pydantic, NumPy, Pillow, SQLite WAL / PostgreSQL (`psycopg`). |
+| **Motor de inspección (`aguila/domain/`)** | Máquina de estados R3 (`A = C + O + P`), entrecruce normativo por control (`normative_checks.py`), agente de soluciones con SLA/calendario (`remediation.py`), FFT acústico, calidad de foto, bóveda `SHA-256` y catálogo local de **114 reglas** (`normativa_catalog.py`). | Python 3.12, FastAPI, Pydantic, NumPy, Pillow, SQLite WAL / PostgreSQL (`psycopg`). |
 | **Agente conversacional e inferencia** | Orquestador híbrido 1-turno (`agent.py`), guardrails de seguridad (`RIDAA-R03`, `RIC-E04/E07`, bloqueo de auto-cierre y hallazgos negados), nodo `scripts/inference_node.py` con decodificación PyAV `>= 16` y fallback determinista offline. | Ollama (`gemma4:e2b`, pesos abiertos), `faster-whisper` (`small`, CPU `int8`). |
 | **PWA móvil offline (`frontend/`)** | Landing `/`, roles separados Inspector/Encargado, lector de rótulos de planos (`planRooms.ts`), comparador acústico offline (`tapSpectrum.ts`), cola IndexedDB idempotente (`op_id`), `sw.js` (`aguila-shell-v14`) y banner instalable Android/iOS. | React, Vite, TypeScript, `pdfjs-dist`, `lucide-react`. |
 | **Infraestructura y datos** | `Dockerfile` multi-stage, despliegue en OCI ARM64 detrás de Caddy HTTPS, datos **100% sintéticos** (Ley 19.628) y migraciones SQL normativas en borrador. | Docker, Caddy, Cloudflare DNS, Supabase Auth (opcional en producción). |
@@ -38,11 +38,11 @@ Las **constructoras medianas residenciales en Chile (5–20 obras activas)** pie
 - **Cuándo actúa el agente:** al extraer recintos desde plano PDF, durante la inspección guiada (voz, normativa, calidad de evidencia) y al proponer planes de remediación tras un hallazgo.
 - **Hasta dónde llega sola la IA:** clasifica audio/foto, cita reglas (marcando borradores referenciales) y propone hallazgos/soluciones. **Nunca auto-cierra observaciones**, nunca aprueba Estados de Pago ni instruye maniobras de riesgo eléctrico/hidráulico.
 - **Cómo se corrige o revierte:** toda acción de registro pide confirmación explícita (`requires_confirmation: true`) y todo cierre/reapertura exige decisión humana registrada en la Bandeja del Encargado.
-- **Qué necesita en una empresa real:** activar `AGUILA_ENV=production` con cuentas por obra, PostgreSQL gestionado (`docs/POSTGRES.md`), bucket persistente para fotos/audios (GCS/Supabase Storage) y validación jurídica de las 84 reglas borrador.
+- **Qué necesita en una empresa real:** activar `AGUILA_ENV=production` con cuentas por obra, PostgreSQL gestionado (`docs/POSTGRES.md`), bucket persistente para fotos/audios (GCS/Supabase Storage) y validación jurídica de las 111 reglas borrador.
 
 ## Qué funciona hoy vs. qué quedó pendiente
 
-- **Funciona hoy (verificado en `main`, 77 tests backend + 23 tests frontend en verde):** PWA offline-first en `https://aguila.feliperiquel.me`, planos PDF locales, golpe acústico con referencia, foto validada, copiloto `gemma4:e2b` + Whisper CPU, 87 reglas normativas locales, entrecruce normativo por control, agente de soluciones y soporte SQLite/PostgreSQL.
+- **Funciona hoy:** PWA offline-first en `https://aguila.feliperiquel.me`, planos PDF locales, golpe acústico con referencia, foto validada, copiloto `gemma4:e2b` + Whisper CPU, 114 reglas normativas locales, entrecruce normativo por control, agente de soluciones y soporte SQLite/PostgreSQL.
 - **Pendiente para producción real (post-hackathon):** migrar bóveda de fotos/audios desde disco a GCS (`southamerica-west1`) / Supabase Storage, sumar tablas de entrecruce/remediación a `postgres.py`, tope de bytes `413` en uploads y validación jurídica de las reglas borrador.
 
 ---
@@ -63,7 +63,7 @@ La variable `AGUILA_FRONTEND_DIST` indica dónde sirve FastAPI la compilación (
 
 El PDF original nunca se transmite al backend. Se conserva la referencia a su contenido, no una copia documental. La extracción usa rótulos y puede omitir abreviaturas o incluir referencias de una leyenda. Cierra el alcance solo después de contrastarlo con el original. Salir antes de confirmar descarta el borrador.
 
-Para probar, abre `data/demo/planos/Plano_demo_Aguila_A101.pdf`, usa la unidad `DEPTO-302`, indica revisión C y excluye la terraza sin protocolo. Se generan ocho controles para cinco recintos. Ejecuta desde `frontend` con Node 24 `node --experimental-strip-types --test *.test.mjs`.
+Para probar, abre `data/demo/planos/Plano_demo_Aguila_A101.pdf`, usa la unidad `DEPTO-302`, indica revisión C y excluye la terraza sin protocolo. Se generan nueve controles para cinco recintos. Ejecuta desde `frontend` con Node 24 `node --experimental-strip-types --test *.test.mjs`.
 
 ## Recorrido y entrega
 

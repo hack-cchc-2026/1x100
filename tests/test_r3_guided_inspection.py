@@ -122,11 +122,11 @@ def test_r3_visit_without_defects_zero_evaluated_and_not_applicable(tmp_path: Pa
         assert s_resp.status_code == 201
         snap = s_resp.json()
         # Cero evaluados -> "Sin base de cálculo".
-        assert snap["metrics"]["applicable_a"] == 8
+        assert snap["metrics"]["applicable_a"] == 9
         assert snap["metrics"]["evaluated_e"] == 0
         assert snap["metrics"]["compliance_label"] == "Sin base de cálculo"
 
-        # Marcar 1 control como NOT_APPLICABLE justificado -> sale de A (7 aplicables, 1 NA).
+        # Marcar 1 control como NOT_APPLICABLE justificado -> sale de A (8 aplicables, 1 NA).
         controls = snap["controls"]
         na_ctrl = next(c for c in controls if c["step_code"] == "CERAMICA_MURO_COCINA")
         r_na = client.post(
@@ -134,7 +134,7 @@ def test_r3_visit_without_defects_zero_evaluated_and_not_applicable(tmp_path: Pa
             data={"op_id": "op_na_01", "outcome": "NOT_APPLICABLE", "reason": "Cocina abierta sin cerámica en muro"},
         )
         assert r_na.status_code == 201
-        assert r_na.json()["metrics"]["applicable_a"] == 7
+        assert r_na.json()["metrics"]["applicable_a"] == 8
         assert r_na.json()["metrics"]["not_applicable_na"] == 1
 
         # Conformidad: atestación personal + mediciones requeridas, nunca solo foto.
@@ -162,8 +162,8 @@ def test_r3_visit_without_defects_zero_evaluated_and_not_applicable(tmp_path: Pa
             assert r.status_code == 201
 
         final_snap = client.get("/api/v1/sessions/ses_clean_01").json()
-        assert final_snap["metrics"]["applicable_a"] == 7
-        assert final_snap["metrics"]["conformant_c"] == 7
+        assert final_snap["metrics"]["applicable_a"] == 8
+        assert final_snap["metrics"]["conformant_c"] == 8
         assert final_snap["metrics"]["observed_o"] == 0
         assert final_snap["metrics"]["completeness_pct"] == 100.0
         assert final_snap["metrics"]["compliance_pct"] == 100.0

@@ -60,3 +60,14 @@ test('range comparator and visual part keep human in the loop', () => {
   assert.equal(r.outcome, 'REQUIERE_REVISION');
   assert.match(r.motivo, /antideslizante/);
 });
+
+test('zona húmeda del baño (RIC-E01, RIC-E02, RIC-L17): sin medidas, nunca CUMPLE', () => {
+  const sinMedidas = (rule_id, metodo) => ({ ...H01, rule_id, metodo, measures: [] });
+  const defs = [sinMedidas('RIC-E01', 'mixta'), sinMedidas('RIC-E02', 'documental'), sinMedidas('RIC-L17', 'mixta')];
+  for (const def of defs) {
+    assert.equal(evaluateRule(def).outcome, 'REQUIERE_REVISION');
+    assert.equal(evaluateRule(def, { aplica: true, valores: {} }).outcome, 'REQUIERE_REVISION');
+    assert.equal(evaluateRule(def, { aplica: false, valores: {} }).outcome, 'NO_APLICA');
+  }
+  assert.match(evaluateRule(defs[1]).motivo, /documental/i);
+});

@@ -1,6 +1,6 @@
 # Águila | Manual del equipo 1X100
 
-Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · Versión de referencia [cfc7a95](https://github.com/hack-cchc-2026/1x100/tree/cfc7a95)
+Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · Versión de referencia [f2cdc74](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74)
 
 **Objetivo del domingo.** Mostrar cómo el jefe de obra puede comprobar qué falta por inspeccionar, elegir una reparación y revisar el resultado antes de entregar un departamento. El lunes proponemos iniciar un piloto acompañado con datos de ejemplo.
 
@@ -34,13 +34,13 @@ Buscamos dos constructoras para un piloto de 60 días. Queremos medir cuántos c
 
 | Tiempo propuesto | Acción del equipo | Qué debe ver el jurado |
 |---|---|---|
-| 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y ocho controles. La terraza se declara fuera de alcance. |
+| 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y nueve controles. La terraza se declara fuera de alcance. |
 | 20–45 s | Consultar por voz con señal. En modo avión, registrar la foto y tres golpes sobre la palmeta, con referencia ya preparada. | El progreso queda local. Un indicio acústico requiere criterio del inspector. |
 | 45–60 s | Restablecer señal, sincronizar y mostrar los pendientes. | Distinguir cobertura de cumplimiento. Verificar que el registro no se duplica. |
 | 60–75 s | Como encargado, abrir Proponer soluciones sobre el caso preparado, comparar costo y plazo y elegir una opción. | Queda un plan seleccionado y el hallazgo sigue abierto. |
 | 75–90 s | Comparar antes y después en el caso de reparación preparado. Confirmar o reabrir con motivo. | Una persona toma la decisión final. Mostrar Desempeño si sobra tiempo. |
 
-**Distinción para el relato.** Los diez controles de la diapositiva 2 son un ejemplo aritmético. El plano A101 demuestra ocho. Los 90 segundos son una propuesta de ensayo sujeta al horario oficial.
+**Distinción para el relato.** Los diez controles de la diapositiva 2 son un ejemplo aritmético. El plano A101 demuestra nueve. Los 90 segundos son una propuesta de ensayo sujeta al horario oficial.
 
 ### Si falla la demo
 
@@ -117,7 +117,7 @@ La [investigación de Buildings sobre impactos en cerámicas](https://www.mdpi.c
 | IndexedDB y service worker | Mantienen pauta y operaciones pendientes después de precargar. | La voz remota y la bandeja compartida requieren conectividad. |
 | Gemma 4 E2B, Ollama y faster-whisper | El nodo externo transcribe voz. El modelo recibe texto y contexto. Hay reglas de respaldo. | La captura y validación de fotos no demuestra interpretación visual nativa. Florence queda fuera por decisión del equipo. |
 | Comparación acústica local | Compara tres impactos con una referencia en condiciones equivalentes. | La prueba es experimental. La decisión de conformidad corresponde al inspector. |
-| Catálogo y entrecruce | 87 criterios locales, incluidos 84 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
+| Catálogo y entrecruce | 114 criterios locales, incluidos 111 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
 | Planificador | Playbooks y cálculo determinista de recursos, costos y plazos. | Las cifras son ejemplos. En desarrollo se pueden simular días hábiles durante el fin de semana. |
 | FastAPI y datos | SQLite por defecto y alternativa PostgreSQL por obra. Notificaciones simuladas en la demo. | Confirmar el motor desplegado. La migración no mueve fotografías ni audios al almacenamiento de objetos. |
 | Desempeño | Puntaje, tamaño de muestra y certeza para el encargado. | Índice experimental. No decide pagos ni adjudicaciones. |
@@ -177,14 +177,14 @@ En la hoja Piloto, registrar un código de par anónimo, método, controles apli
 
 ## 8. Entrega y continuidad técnica
 
-**Corte de trabajo.** Ensayo del PR #35 en cfc7a95 sobre la entrega del #33. El documento de traspaso original es histórico. La decisión vigente del equipo es excluir Florence. No se desplegó código al preparar esta entrega.
+**Corte de trabajo.** Pruebas locales en f2cdc74, con el control eléctrico de zona húmeda del PR #46. El documento de traspaso original es histórico. La decisión vigente del equipo es excluir Florence. No se desplegó código al preparar esta entrega.
 
 | Comprobación | Resultado y alcance |
 |---|---|
-| Pruebas locales | Pasaron 87 pruebas con PostgreSQL temporal. Con SQLite pasaron 84 y se omitieron las 3 de integración. El ensayo local verifica los importes y los dos plazos del 302. |
-| Interfaz | 28 pruebas de Node aprobadas en cfc7a95. Se verificó además la generación local de ambos informes y el manejo de un JSON inválido. |
-| Acceso público | Portada, aplicación y salud respondieron HTTP 200. El plano de ejemplo respondió como PDF. El QR se decodificó como https://aguila.feliperiquel.me. |
-| API publicada | El esquema anuncia las rutas de conversación, revisión normativa, opciones, plan de reparación y desempeño. Falta confirmar la versión exacta desplegada y el recorrido completo. |
+| Pruebas locales | Pasaron 108 pruebas de backend con PostgreSQL temporal habilitado, incluidas las tres de integración. El ensayo local verifica los importes y los dos plazos del 302. |
+| Interfaz | 33 pruebas de Node aprobadas en f2cdc74. Se verificó además la generación local de ambos informes y el manejo de un JSON inválido. |
+| Acceso público (corte anterior) | Portada, aplicación y salud respondieron HTTP 200. El plano de ejemplo respondió como PDF. El QR se decodificó como https://aguila.feliperiquel.me. |
+| API publicada (corte anterior) | El esquema anuncia las rutas de conversación, revisión normativa, opciones, plan de reparación y desempeño. Falta confirmar la versión exacta desplegada y el recorrido completo. |
 | Pendientes del piloto | Probar identidad Supabase real, aislamiento, persistencia y restauración de fotos y audio. Medir latencia, limitar cargas, validar el calendario de obra y revisar criterios con profesionales. |
 
 ### Checklist de salida
@@ -196,4 +196,4 @@ En la hoja Piloto, registrar un código de par anónimo, método, controles apli
 
 ### Fuentes y material de apoyo
 
-[Repositorio al corte](https://github.com/hack-cchc-2026/1x100/tree/cfc7a95) · [Documentación histórica y gráficos de AGY](../negocio/) · [Guion editable](02_Manual.md)
+[Repositorio al corte](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74) · [Documentación histórica y gráficos de AGY](../negocio/) · [Guion editable](02_Manual.md)

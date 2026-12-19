@@ -1,4 +1,4 @@
-"""Catálogo normativo offline (84 reglas SQL en borrador + criterios CDT 3ª ed. 2018)."""
+"""Catálogo normativo offline (111 reglas SQL en borrador + criterios CDT 3ª ed. 2018)."""
 
 from __future__ import annotations
 
@@ -64,6 +64,12 @@ CHILEAN_SYNONYMS: dict[str, tuple[str, ...]] = {
     ),
     "electricidad": ("seguridad_electrica", "enchufe_interruptor", "tablero_electrico"),
     "ric": ("seguridad_electrica", "RIC-E01", "RIC-E04"),
+    "luminaria": ("luminaria", "luminaria_bano", "centro_iluminacion"),
+    "lampara": ("luminaria", "luminaria_bano", "centro_iluminacion"),
+    "foco": ("luminaria", "luminaria_bano", "centro_iluminacion"),
+    "iluminacion": ("centro_iluminacion", "nivel_iluminacion", "luminaria"),
+    "lux": ("nivel_iluminacion", "lux_emergencia_evacuacion", "lux_emergencia_antipanico"),
+    "emergencia": ("alumbrado_emergencia", "luminaria_emergencia", "autonomia_emergencia"),
     "presion": ("manometro", "RIDAA-R03", "hidraulica"),
     "manometro": ("manometro", "RIDAA-R03"),
     "hidraulica": ("manometro", "RIDAA-R03"),

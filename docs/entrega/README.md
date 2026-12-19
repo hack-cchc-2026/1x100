@@ -1,6 +1,6 @@
 # Águila · Material para la entrega
 
-Equipo 1X100 · Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · [Código de referencia](https://github.com/hack-cchc-2026/1x100/tree/cfc7a95)
+Equipo 1X100 · Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · [Código de referencia](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74)
 
 **[Leer el manual aquí](02_Manual.md)** · **[Abrir la demo](https://aguila.feliperiquel.me/app)** · **[Ver el QR](Demo/QR.png)**
 
@@ -27,7 +27,7 @@ El [kit documental](../pitch/aguila/README.md) describe una obra ficticia de 12 
 
 ### Ensayo sin conexión
 
-La actividad 4.3.5 tiene cero días de holgura en el programa. La recepción interna está prevista para el 5 de noviembre de 2027. El margen de 30 minutos solo corresponde al plazo contractual de 48 horas. Para reproducir la fecha del ejemplo, usa los JSON o ejecuta `python scripts/demo_bano.py` con el código del [PR #35](https://github.com/hack-cchc-2026/1x100/pull/35). La aplicación en vivo usa la hora real.
+La actividad 4.3.5 tiene cero días de holgura en el programa. La recepción interna está prevista para el 5 de noviembre de 2027. El margen de 30 minutos solo corresponde al plazo contractual de 48 horas. Para reproducir la fecha del ejemplo, usa los JSON o ejecuta `python scripts/demo_bano.py` desde `main`, que ya incluye el [PR #35](https://github.com/hack-cchc-2026/1x100/pull/35). La aplicación en vivo usa la hora real.
 
 1. Descarga el [generador HTML](../pitch/aguila/06_Aguila_Generador_Documentos.html) y los dos JSON de ejemplo de [propuesta](Demo/Los_Boldos_propuesta.json) y [decisión simulada](Demo/Los_Boldos_decision.json). En GitHub usa **Download raw file**.
 2. Abre el HTML en el navegador. Escribe **Los Boldos** y **DEPTO-302 · baño**. Carga la propuesta y pulsa **Generar documento**. Compara las opciones. La recomendación queda pendiente de elección humana.

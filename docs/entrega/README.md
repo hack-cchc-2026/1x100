@@ -1,6 +1,6 @@
 # Águila · Material para la entrega
 
-Equipo 1X100 · Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · [Código de referencia](https://github.com/hack-cchc-2026/1x100/tree/9601b75)
+Equipo 1X100 · Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · [Código de referencia](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74)
 
 **[Leer el manual aquí](02_Manual.md)** · **[Abrir la demo](https://aguila.feliperiquel.me/app)** · **[Ver el QR](Demo/QR.png)**
 

@@ -163,7 +163,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 <h3>Hallazgo y cruce normativo</h3>
                 <p>
                   El inspector sigue la pauta del recinto, registra el defecto
-                  con foto y golpe acústico, y Águila lo contrasta con reglas
+                  con hasta 4 fotos y un golpe acústico de 5 segundos, y Águila lo contrasta con reglas
                   OGUC, CDT, RIC y RIDAA, incluido baño accesible.
                 </p>
               </article>
@@ -218,8 +218,9 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                     captura sin señal que sincroniza al volver la red.
                   </li>
                   <li>
-                    Foto con control de nitidez, golpe acústico como indicio y
-                    copiloto por voz con Gemma y Whisper.
+                    Hasta 4 fotos por control con control de calidad, golpe
+                    acústico de 5 segundos como indicio y copiloto por voz con
+                    Gemma y Whisper.
                   </li>
                   <li>
                     Cruce con 87 reglas normativas en borrador, agente de
@@ -238,13 +239,14 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 </h3>
                 <ul>
                   <li>
-                    Visión: que Gemma interprete la foto del hallazgo.
+                    Visión: la consulta de foto con Gemma ya existe, apagada por
+                    defecto; falta validarla con fotos reales.
                   </li>
                   <li>
                     Retención automática de Estados de Pago (hoy solo se
                     sugiere).
                   </li>
-                  <li>Otros recintos y etapas: cocina, fachadas, obra gruesa.</li>
+                  <li>Otros recintos y etapas: logia, fachadas, obra gruesa.</li>
                   <li>
                     Drones para avance de obra e inspección exterior, y normas
                     técnicas MINVU.

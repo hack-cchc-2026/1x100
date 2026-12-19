@@ -96,7 +96,7 @@ Chrome en Android exige contexto seguro (`https://` o `http://localhost`):
 
 ## Comparación acústica experimental sin conexión
 
-En el control de cerámica, confirma que la baldosa de referencia tiene una instalación verificada de manera independiente. Usa el mismo material, soporte, posición, instrumento, teléfono y distancia. Pulsa Calibrar y da tres golpes espaciados en tres segundos. Repite sobre el punto a inspeccionar. Recalibra si cambias de condiciones. La referencia se limita al control de esta visita, usuario y dispositivo. Solo se guarda localmente su perfil, no la grabación de calibración.
+En el control de cerámica, confirma que la baldosa de referencia tiene una instalación verificada de manera independiente. Usa el mismo material, soporte, posición, instrumento, teléfono y distancia. Pulsa Calibrar y da entre 3 y 5 golpes firmes y separados en 5 segundos. Repite sobre el punto a inspeccionar. Recalibra si cambias de condiciones. La referencia se limita al control de esta visita, usuario y dispositivo. Solo se guarda localmente su perfil, no la grabación de calibración.
 
 La PWA calcula una FFT de 2048 muestras por impacto a la frecuencia de captura. Compara la distribución de energía normalizada de tres impactos con la referencia. El límite de distancia de 0,25 es experimental. Los resultados similar, distinto o sin referencia son indicios. Una grabación ambigua pide repetir. Ningún resultado determina la conformidad. El WAV de inspección, identificador de referencia y comparación se sincronizan con la API. El análisis anterior por umbral absoluto se conserva para clientes antiguos.
 

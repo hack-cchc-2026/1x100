@@ -23,7 +23,7 @@ Queremos intervenir **antes** de la entrega. Relato completo y fuentes: [PROBLEM
 
 Águila es una app para el celular (funciona sin señal) con un agente que acompaña cada hallazgo hasta su cierre. El caso de la demo es **un baño del DEPTO-302** de la obra ficticia **Condominio Parque Los Boldos**.
 
-1. **Hallazgo.** El inspector sigue la pauta del recinto y registra el defecto con foto validada y golpe acústico.
+1. **Hallazgo.** El inspector sigue la pauta del recinto y registra el defecto con hasta 4 fotos validadas y un golpe acústico de 5 segundos.
 2. **Cruce normativo.** Águila contrasta el control con reglas de referencia (OGUC, CDT, RIC, RIDAA), incluido **baño accesible** (OGUC A.21). Sugiere *cumple, no cumple o requiere revisión*; nunca certifica.
 3. **Propuesta de soluciones.** El agente propone 2 o 3 formas de reparar, con costo, horas y plazo.
 4. **Elección humana.** El encargado de obra elige una. El agente no decide por él.
@@ -34,13 +34,15 @@ Queremos intervenir **antes** de la entrega. Relato completo y fuentes: [PROBLEM
 
 ## Capacidades: qué hace hoy la app
 
-Verificado contra el código en `main` (84 pruebas backend en verde, 3 omitidas que requieren PostgreSQL).
+Verificado contra el código en `main` el 19-12-2026 (98 pruebas backend en verde, 3 omitidas que requieren PostgreSQL).
 
 | Capacidad | Dónde está |
 | :--- | :--- |
-| Pauta guiada por recinto (baño, cocina, tablero eléctrico) y alcance de la visita desde un plano PDF, procesado en el teléfono | `config/inspection_protocols.yaml`, `frontend/src/components/PlanImport.tsx` |
+| Pauta guiada por recinto (baño, cocina, dormitorio/estar y tablero eléctrico) y alcance de la visita desde un plano PDF, procesado en el teléfono | `config/inspection_protocols.yaml`, `frontend/src/components/PlanImport.tsx` |
 | Captura sin señal: cola local que sincroniza sin duplicados al volver la red | PWA en `frontend/`, `op_id` idempotente |
-| Foto con control de nitidez y golpe acústico de cerámica (comparación FFT con una baldosa de referencia, como indicio) | `aguila/domain/evidence.py`, `aguila/domain/acoustic.py` |
+| Hasta **4 fotos por control**, con control de calidad (resolución, nitidez, exposición) en el teléfono y de nuevo en el servidor | `frontend/src/App.tsx`, `aguila/backend/visual_evidence.py` |
+| Golpe acústico de cerámica de **5 segundos** (3 a 5 golpes), comparado por FFT con una baldosa de referencia, como indicio | `frontend/src/lib/audioTap.ts`, `aguila/domain/acoustic.py` |
+| **Consulta de foto con Gemma**: el inspector pregunta por las fotos del control y la evaluación visual se guarda aparte de su decisión. Si no es evaluable, bloquea la conformidad. **Apagada por defecto** (`VLM_DRY_RUN=true`): sin el nodo activo, la revisión es manual | `aguila/backend/visual_evidence.py`, [guía](docs/AGENTE_VISUAL_VALIDACION.md) |
 | Copiloto por voz o texto: Gemma (`gemma4:e2b`, vía Ollama) y Whisper; sin modelo responde en modo determinista | `aguila/backend/agent.py`, `scripts/inference_node.py` |
 | Catálogo local de **87 reglas** normativas en borrador y cruce en **8 controles** (4 del baño, incluido baño accesible) con 17 reglas | `aguila/domain/normativa_catalog.py`, `config/normative_checks.yaml` |
 | Agente de soluciones: opciones, elección humana, plan con recursos, presupuesto y programación frente al plazo contractual | `aguila/domain/remediation.py`, `aguila/backend/remediation_agent.py` |
@@ -53,9 +55,9 @@ Verificado contra el código en `main` (84 pruebas backend en verde, 3 omitidas 
 
 ## Roadmap
 
-- **Visión:** que el modelo interprete la foto del hallazgo. El equipo eligió **Gemma** para esa parte; aún no está en la demo.
+- **Visión en la demo en vivo:** la consulta de foto con Gemma ya está en el código, pero apagada por defecto. Falta activar el nodo y validarla con fotos reales antes de mostrarla como análisis con IA.
 - **Retención automática de Estados de Pago** según el plazo y el cierre verificado (hoy solo se sugiere).
-- **Otros recintos y etapas:** cocina, logia, fachadas y obra gruesa.
+- **Otros recintos y etapas:** logia, terraza, fachadas y obra gruesa. Cocina y dormitorio ya tienen pauta; falta ampliar su cruce normativo.
 - **Drones** (DGAC DAN 151) para avance de obra gruesa e inspección exterior en altura.
 - **Normas técnicas MINVU:** ampliar el cruce normativo más allá de las reglas actuales.
 

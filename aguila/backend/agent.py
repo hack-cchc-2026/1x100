@@ -470,6 +470,28 @@ class ConversationalAgentService:
         images: list[str] | None = None,
     ) -> AgentTurnResponse | None:
         all_images = list(images) if images else ([image] if image else [])
+        if len(all_images) > 1:
+            # El nodo admite un JPEG por mensaje. No inferir acciones a partir de un lote.
+            replies = []
+            traces = []
+            for index, encoded in enumerate(all_images, 1):
+                part = await self._remote_chat(
+                    transcript, {**state, "photo_status": "ATTACHED"}, rules,
+                    image=encoded, image_model=image_model,
+                )
+                if part is None:
+                    replies.append(f"Foto {index}: análisis no disponible.")
+                    traces.append(AgentTraceStep(step=f"Foto {index}", detail="Sin respuesta", status="warn"))
+                    continue
+                replies.append(f"Foto {index}: {part.speech_reply}")
+                traces.extend(part.reasoning_steps)
+            if not any(trace.status == "ok" for trace in traces):
+                return None
+            return AgentTurnResponse(
+                transcript=transcript, speech_reply=" ".join(replies), action="NONE",
+                citations=[_to_citation(r) for r in rules], engine="REMOTE_LLM",
+                image_model=image_model, reasoning_steps=traces, resume_prompt=self._build_resume_prompt(state),
+            )
         model = image_model if all_images and image_model else self.model_name
         context_block = {
             "estado_inspeccion": state,
@@ -510,7 +532,7 @@ class ConversationalAgentService:
             payload["messages"][0]["content"] += " No recibiste imagen. Nunca afirmes haber visto una foto."
         if "gemma4" in model.lower():
             payload["think"] = False
-        timeout_s = 45.0 if len(all_images) > 1 else (35.0 if all_images else 24.0)
+        timeout_s = 35.0 if all_images else 24.0
         try:
             t_req = time.perf_counter()
             async with httpx.AsyncClient(timeout=timeout_s) as client:

@@ -363,7 +363,7 @@ export function InspectorWorkspace({
     agentAbortRef.current = controller;
     const timeoutId = window.setTimeout(
       () => controller.abort(),
-      captures.length > 1 ? 60000 : hasCapture ? 52000 : 39000
+      captures.length > 1 ? 35000 * captures.length + 20000 : hasCapture ? 52000 : 39000
     );
     try {
       const fd = new FormData();
@@ -827,18 +827,23 @@ export function InspectorWorkspace({
                   const hasRejectedPhoto = photoChecks.some((p) => !p.isAcceptable);
                   const defs = protocols?.normative_checks?.[activeCtrl.step_code] ?? [];
                   const blocker = measurementBlocker(evaluateStep(defs, normativeInputs));
-                  const canMarkOk = allRequiredDone && !hasRejectedPhoto && !recording && !blocker;
+                  const pendingCapture = photoChecks.some(p => p.reviewPending);
+                  const pendingEvidence = pendingCapture || (!acceptablePhotos.length &&
+                    Object.keys(activeCtrl.evidence_urls ?? {}).some(k => k.startsWith("PENDING_PHOTO_")));
+                  const canMarkOk = !pendingEvidence && allRequiredDone && !hasRejectedPhoto && !recording && !blocker;
                   const okHint = recording
                     ? "Espera a que termine la grabación del golpe."
-                    : hasRejectedPhoto
-                      ? "Una foto salió movida. Repítela o quítala."
-                      : missingEvidence.includes("PHOTO") && missingEvidence.includes("AUDIO_TAP")
-                        ? "Falta grabar el golpe y tomar la foto."
-                        : missingEvidence.includes("PHOTO")
-                          ? "Falta tomar la foto."
-                          : missingEvidence.includes("AUDIO_TAP")
-                            ? "Falta grabar el golpe."
-                            : blocker;
+                    : pendingEvidence
+                      ? "Foto pendiente de revisión. Repite la toma para marcar Está bien."
+                      : hasRejectedPhoto
+                        ? "Una foto salió movida. Repítela o quítala."
+                        : missingEvidence.includes("PHOTO") && missingEvidence.includes("AUDIO_TAP")
+                          ? "Falta grabar el golpe y tomar la foto."
+                          : missingEvidence.includes("PHOTO")
+                            ? "Falta tomar la foto."
+                            : missingEvidence.includes("AUDIO_TAP")
+                              ? "Falta grabar el golpe."
+                              : blocker;
                   let proactive: {
                     kind: "warn" | "info" | "ok";
                     text: string;
@@ -1031,11 +1036,11 @@ export function InspectorWorkspace({
                                       </button>
                                     </div>
                                     <div
-                                      className={`photo-telemetry-bar ${p.isAcceptable ? "ok" : "warn"}`}
+                                      className={`photo-telemetry-bar ${p.isAcceptable && !p.reviewPending ? "ok" : "warn"}`}
                                       aria-live="polite"
                                     >
                                       {p.isAcceptable ? (
-                                        <strong>Foto lista</strong>
+                                        <strong>{p.reviewPending ? "Pendiente de revisión" : "Foto lista"}</strong>
                                       ) : (
                                         <>
                                           <span>{formatPhotoIssues(p.issues)}</span>
@@ -1448,6 +1453,12 @@ export function InspectorWorkspace({
                         </button>
                       </div>
 
+                      {pendingCapture && (
+                        <button type="button" className="btn btn-compact btn-ghost"
+                          disabled={recording} onClick={() => handleActionAndReset("INCOMPLETE")}>
+                          Guardar foto y dejar pendiente
+                        </button>
+                      )}
                       <div className="secondary-decisions">
                         <button
                           type="button"

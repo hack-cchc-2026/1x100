@@ -570,16 +570,16 @@ def create_app(
             return {"verdict": "OFF", "message": "Modo manual, sin auditoría visual."}
         if len(raw) > max_snapshot or not check_chat_photo(raw, proto.globals):
             return {"verdict": "QUALITY", "message": "Repite la foto con buena luz y enfoque."}
-        verdict = await visual_service.audit_photo(
+        review = await visual_service.audit_photo(
             raw, step, inst.room_code, (cfg.site_id, inst.session_id, inst.instance_id)
         )
         messages = {
             "MATCH": "Elemento identificado.",
             "WRONG_OBJECT": f"La foto muestra otro elemento. Fotografía el control «{step.title}».",
-            "UNCERTAIN": f"No se distingue «{step.title}». Repite la foto mostrando el elemento completo.",
+            "UNCERTAIN": f"No se distingue «{step.title}». Foto conservada para revisión. Puedes repetirla.",
             "UNAVAILABLE": "No se pudo verificar la foto. Reintenta la sincronización.",
         }
-        return {"verdict": verdict, "message": messages[verdict]}
+        return {**review, "message": messages[review["verdict"]]}
 
     @app.post("/api/v1/sessions/{session_id}/controls/{instance_id}/photo-review")
     async def review_capture(session_id: str, instance_id: str, photo: UploadFile = File(...)):
@@ -699,6 +699,7 @@ def create_app(
             )
 
         # Revisar cada captura antes de guardarla, incluso al sincronizar sin previsualización.
+        pending_photos = []
         photo_reviews = []
         rejected = []
         if visual_service.enabled and (photo_bytes or extra_photo_bytes):
@@ -711,10 +712,12 @@ def create_app(
                     # No confirmar la operación local ni perder el lote cuando el nodo falla.
                     raise HTTPException(503, review["message"])
                 if review["verdict"] == "UNAVAILABLE":
-                    review["message"] = "Verificación visual pendiente. Vuelve a adjuntar la foto cuando haya conexión."
+                    review["message"] = "Foto conservada para revisión. Verificación visual no disponible."
                 if review["verdict"] == "MATCH":
                     retained.append(raw)
                 else:
+                    if review["verdict"] in ("UNCERTAIN", "UNAVAILABLE"):
+                        pending_photos.append((index, raw))
                     rejected.append(f"Foto {index}: {review['message']}")
             photo_bytes = retained[0] if retained else b""
             extra_photo_bytes = retained[1:]
@@ -735,6 +738,22 @@ def create_app(
 
         if photo_reviews:
             ai_indication["photo_reviews"] = photo_reviews
+        if pending_photos or photo_bytes:
+            # Los intentos históricos conservan los archivos del lote anterior.
+            evidence_urls = {k: v for k, v in evidence_urls.items() if not k.startswith("PENDING_PHOTO_")}
+        for index, raw in pending_photos:
+            key = hashlib.sha256(instance_id.encode()).hexdigest()[:20]
+            saved = vault.save_jpeg(f"pending_{key}_{attempt_no}_{index}", raw)
+            storage.record_evidence_blob(
+                evidence_id=saved.file_id, kind="PHOTO", file_path=str(saved.path),
+                sha256=saved.sha256, size_bytes=saved.size_bytes,
+                quality_dict={"review": "PENDING"}, captured_by=actor_id,
+                captured_at_local=captured_ts, instance_id=instance_id,
+            )
+            evidence_ids.append(saved.file_id)
+            evidence_urls[f"PENDING_PHOTO_{index}"] = saved.relative_url
+        if not pending_photos and any(k.startswith("PENDING_PHOTO_") for k in evidence_urls):
+            rejected.append("Hay fotos pendientes de revisión. Adjunta una toma clara.")
         if audio_bytes:
             try:
                 tap_res = analyze_ceramic_tap_wav(audio_bytes)
@@ -837,6 +856,7 @@ def create_app(
                         instance_id=instance_id,
                     )
                     provided_kinds.add("PHOTO")
+                    evidence_urls = {k: v for k, v in evidence_urls.items() if not k.startswith("PHOTO_")}
                     evidence_urls["PHOTO"] = saved_jpg.relative_url
                     evidence_ids.append(saved_jpg.file_id)
             except HTTPException:
@@ -915,6 +935,7 @@ def create_app(
                 elif all(r["outcome"] == "NO_APLICA" for r in normative_results):
                     visual_blockers.append("Ninguna regla declarada aplicable; revisa la aplicabilidad del control.")
                 semantic_photo = photo_bytes if not photo_rejected else b""
+                semantic_extras = list(extra_valid_bytes)
                 if not semantic_photo and not rejected and not photo_rejected and evidence_urls.get("PHOTO"):
                     # Revalidar evidencia previa; solo rutas locales generadas por la bóveda.
                     try:
@@ -924,6 +945,10 @@ def create_app(
                             min_brightness=proto.globals.min_brightness, max_brightness=proto.globals.max_brightness)
                         if not prior_quality.is_acceptable:
                             semantic_photo = b""
+                        for name, url in sorted(evidence_urls.items()):
+                            if name.startswith("PHOTO_"):
+                                file_id = url.rsplit("/", 1)[-1].removesuffix(".jpg")
+                                semantic_extras.append(vault.resolve_safe_path(file_id).read_bytes())
                     except (ValueError, OSError):
                         semantic_photo = b""
                 if not semantic_photo:
@@ -936,7 +961,7 @@ def create_app(
                     applicable = {r["rule_id"] for r in normative_results if r["outcome"] != "NO_APLICA"}
                     refs = [r for r in step_check_catalog(normative_checks_cfg, normative_catalog).get(inst.step_code, [])
                             if r["rule_id"] in applicable]
-                    visual_assessment = await visual_service.evaluate(semantic_photo, step, refs)
+                    visual_assessment = await visual_service.evaluate(semantic_photo, step, refs, extra_photos=semantic_extras)
                     if visual_assessment["status"] != "VISIBLE_NO_FINDING":
                         visual_blockers.append(visual_assessment["summary"])
                 else:
@@ -1039,7 +1064,9 @@ def create_app(
                     status="OPEN",
                     summary=inspector_text.strip() or step.title,
                     recommended_action=step.remediation_template,
-                    evidence_before_url=evidence_urls.get("PHOTO") or evidence_urls.get("AUDIO_TAP", ""),
+                    evidence_before_url=(evidence_urls.get("PHOTO")
+                                         or next((v for k, v in evidence_urls.items() if k.startswith("PENDING_PHOTO_")), "")
+                                         or evidence_urls.get("AUDIO_TAP", "")),
                     acoustic_classification=detected_acoustic,
                     local_comparison=local_comparison,
                     reference_id=reference_id or None,

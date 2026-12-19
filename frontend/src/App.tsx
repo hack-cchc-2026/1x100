@@ -539,7 +539,12 @@ export default function App({
     const provided = new Set(ctrl.provided_evidence);
     const acceptablePhotos = photoChecks.filter((p) => p.isAcceptable);
     if (tapCapture) provided.add("AUDIO_TAP");
-    if (acceptablePhotos.length > 0) provided.add("PHOTO");
+    if (acceptablePhotos.some(p => !p.reviewPending)) provided.add("PHOTO");
+    if (outcome === "CONFORMANT" && (acceptablePhotos.some(p => p.reviewPending) ||
+      (!acceptablePhotos.length && Object.keys(ctrl.evidence_urls ?? {}).some(k => k.startsWith("PENDING_PHOTO_"))))) {
+      setBanner({kind: "warn", text: "Hay una foto pendiente de revisión. Repite la toma antes de marcar Está bien."});
+      return;
+    }
     // Tocar "Está bien" es la confirmación humana de la revisión: no hay casilla aparte.
     const attested = physicalConfirmed || outcome === "CONFORMANT";
     if (attested) provided.add("PHYSICAL_CONFIRM");
@@ -789,10 +794,12 @@ export default function App({
             try {
               const response = await fetch(
                 `/api/v1/sessions/${session.session.session_id}/controls/${activeCtrl.instance_id}/photo-review`,
-                { method: "POST", body: fd, signal: AbortSignal.timeout(25000) }
+                { method: "POST", body: fd, signal: AbortSignal.timeout(45000) }
               );
               const review = response.ok ? await response.json() : null;
-              if (["WRONG_OBJECT", "UNCERTAIN", "QUALITY"].includes(review?.verdict)) {
+              if (review?.verdict === "UNCERTAIN") {
+                check.reviewPending = true;
+              } else if (["WRONG_OBJECT", "QUALITY"].includes(review?.verdict)) {
                 rejection = review.message;
               } else if (review?.verdict !== "MATCH" && review?.verdict !== "OFF") {
                 pendingReview = true;
@@ -820,6 +827,8 @@ export default function App({
       const bad = processed.find((p) => !p.isAcceptable);
       if (rejected.length) {
         setBanner({kind: "warn", text: `${rejected.length} foto(s) sin adjuntar. ${rejected[0]}`});
+      } else if (processed.some(p => p.reviewPending)) {
+        setBanner({kind: "warn", text: "Foto conservada para revisión. Repite la toma o guarda el control pendiente."});
       } else if (pendingReview && !bad) {
         setBanner({kind: "warn", text: "Foto pendiente de verificación al sincronizar."});
       } else if (bad) {

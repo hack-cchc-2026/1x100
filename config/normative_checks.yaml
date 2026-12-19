@@ -114,7 +114,7 @@ steps:
 
   DIFERENCIAL_Y_ROTULACION:
     - rule_id: RIC-E03
-      guia: "Lee la sensibilidad en la etiqueta del diferencial. La acreditación del circuito es documental."
+      guia: "Anota la sensibilidad solo si la etiqueta del diferencial se lee sin abrir el tablero; si no, déjala en blanco para el encargado. La acreditación del circuito es documental."
       measures:
         - key: sensibilidad_ma
           label: "Sensibilidad del diferencial (según etiqueta)"

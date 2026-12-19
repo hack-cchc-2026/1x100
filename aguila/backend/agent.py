@@ -646,7 +646,7 @@ class ConversationalAgentService:
         if any(k in norm for k in ("golpe", "audio", "acustic", "sonar")):
             return AgentTurnResponse(
                 transcript=transcript,
-                speech_reply="Iniciando prueba acústica de golpe de 3 segundos.",
+                speech_reply="Iniciando prueba acústica de golpe de 5 segundos.",
                 action="TRIGGER_TAP_TEST",
                 resume_prompt=resume,
                 engine="DETERMINISTIC_FALLBACK",
@@ -676,7 +676,7 @@ class ConversationalAgentService:
                 transcript=transcript,
                 speech_reply=(
                     "Entendido, sin hallazgos registrados en este control. "
-                    "Puedes marcarlo como Conforme o pasar al siguiente paso."
+                    "Puedes tocar Está bien o pasar al siguiente punto."
                 ),
                 action="NONE",
                 requires_confirmation=False,
@@ -723,7 +723,7 @@ class ConversationalAgentService:
         if re.search(r"\b(conforme|listo|todo bien|ok|aprobado)\b", norm):
             return AgentTurnResponse(
                 transcript=transcript,
-                speech_reply="¿Confirmo marcar este paso como Conforme?",
+                speech_reply="¿Marco este punto como Está bien?",
                 action="MARK_CONFORMANT",
                 requires_confirmation=True,
                 resume_prompt=resume,

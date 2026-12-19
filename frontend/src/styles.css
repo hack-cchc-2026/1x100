@@ -1802,6 +1802,35 @@ label:focus-within {
   font-size: 1rem;
 }
 
+.thumb-decisions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Aviso de qué falta antes de "Está bien": se previene el error en vez de mostrarlo después. */
+.ok-hint {
+  margin: var(--space-3) 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #78350f;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+/* Medidas normativas opcionales, plegadas para no estorbar el camino feliz. */
+.norm-optional {
+  margin-top: var(--space-3);
+}
+
+.norm-optional > summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .secondary-decisions {
   display: grid;
   grid-template-columns: 1fr 1fr;

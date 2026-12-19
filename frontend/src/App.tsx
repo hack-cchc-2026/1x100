@@ -33,6 +33,8 @@ import type {
 
 import type { Identity } from "./AccessGate";
 const ROLE_STORAGE_KEY = "aguila_role_v1";
+// Ruta de la demo: los 4 recintos del DEPTO-302 vienen marcados; el inspector solo quita lo que no corresponde.
+const DEMO_ROOMS = ["BANO_PRINCIPAL", "COCINA", "TABLERO_ELECTRICO", "DORMITORIO_ESTAR"];
 const MAX_PHOTOS_PER_CONTROL = 4;
 
 function readSavedRole(): AppRole | null {
@@ -77,7 +79,7 @@ export default function App({
   // Formulario nueva sesión (Inspector)
   const [unitId, setUnitId] = useState("DEPTO-302");
   const [inspectorId, setInspectorId] = useState(identity.actor_id ?? "Felipe Riquelme");
-  const [selectedRooms, setSelectedRooms] = useState<string[]>(["BANO_PRINCIPAL"]);
+  const [selectedRooms, setSelectedRooms] = useState<string[]>(DEMO_ROOMS);
 
   // Captura paso activo (Inspector)
   const [inspectorText, setInspectorText] = useState("");
@@ -177,7 +179,7 @@ export default function App({
         kind: siteAssign ? "ok" : "warn",
         text: siteAssign
           ? `Listo para terreno sin señal (protocolo v${protoData.protocol_version} · Encargado: ${siteAssign.manager_name}).`
-          : "Protocolos guardados en el equipo. Falta asignar Encargado de Obra.",
+          : "Listo para terreno sin señal.",
       });
     } catch {
       setBanner({
@@ -538,14 +540,12 @@ export default function App({
     const acceptablePhotos = photoChecks.filter((p) => p.isAcceptable);
     if (tapCapture) provided.add("AUDIO_TAP");
     if (acceptablePhotos.length > 0) provided.add("PHOTO");
-    if (physicalConfirmed) provided.add("PHYSICAL_CONFIRM");
+    // Tocar "Está bien" es la confirmación humana de la revisión: no hay casilla aparte.
+    const attested = physicalConfirmed || outcome === "CONFORMANT";
+    if (attested) provided.add("PHYSICAL_CONFIRM");
 
     if (outcome === "CONFORMANT" && photoChecks.some((p) => !p.isAcceptable)) {
-      setBanner({kind: "warn", text: "Hay fotos insuficientes. Elimínalas o repítelas antes de marcar Conforme."});
-      return;
-    }
-    if (outcome === "CONFORMANT" && ctrl.required_evidence.includes("PHOTO") && !physicalConfirmed) {
-      setBanner({kind: "warn", text: "Confirma personalmente la revisión del control antes de marcar Conforme."});
+      setBanner({kind: "warn", text: "Una foto salió movida o con poca luz. Repítela antes de marcar Está bien."});
       return;
     }
     const missing = ctrl.required_evidence.filter((e) => !provided.has(e));
@@ -587,10 +587,12 @@ export default function App({
           ? ctrl.normative_checks ?? []
           : evaluateStep(normDefs, normativeInputs);
 
+    // Una medida en blanco no bloquea: la regla queda "Requiere revisión" para el encargado.
+    // Una medida escrita fuera de requisito o dudosa sí bloquea.
     if (outcome === "CONFORMANT" && localNormChecks.some((r) =>
-      r.outcome === "NO_CUMPLE" || (r.outcome !== "NO_APLICA" && r.measures.some((m) => m.ok !== true))
+      r.outcome === "NO_CUMPLE" || (r.outcome !== "NO_APLICA" && r.measures.some((m) => m.value !== null && m.ok !== true))
     )) {
-      setBanner({kind: "warn", text: "Hay mediciones pendientes o fuera de requisito. Corrige o registra el hallazgo."});
+      setBanner({kind: "warn", text: "Una medida que anotaste no cumple. Corrígela o toca Tiene problema."});
       return;
     }
     // No mostrar conformidad definitiva hasta el recálculo del servidor.
@@ -641,7 +643,7 @@ export default function App({
         reason: reasonText,
         actor_id: session.session.inspector_id,
         captured_at_local: nowIso,
-        physical_confirmed: physicalConfirmed,
+        physical_confirmed: attested,
         ...(normativeInputsJson ? { normative_inputs: normativeInputsJson } : {}),
         ...(tapCapture ? {
           local_comparison: tapCapture.comparison ?? "NO_REFERENCE",
@@ -729,16 +731,16 @@ export default function App({
         const item = {key: referenceKey, id: makeId("ref"), profile: res.profile, rate: res.rate};
         localStorage.setItem(referenceKey, JSON.stringify(item));
         setReference(item);
-        setBanner({kind:"ok", text:"Referencia guardada. Ahora graba la baldosa a inspeccionar."});
+        setBanner({kind:"ok", text:"Referencia guardada. Ahora graba el golpe de la cerámica a revisar."});
         return;
       }
       const baseline = reference?.key === referenceKey && reference.rate === res.rate ? reference : null;
       const distance = baseline ? compareDistance(baseline.profile, res.profile) : undefined;
       const comparison = baseline ? compare(baseline.profile, res.profile) : "NO_REFERENCE";
       const message = {
-        SIMILAR: "Sonido similar a la referencia. Confirma el resultado de la inspección.",
-        DIFFERENT: "Sonido distinto. Repite la medición y revisa la pieza antes de informar.",
-        NO_REFERENCE: "Audio capturado sin comparación. Calibra y vuelve a grabar para comparar."
+        SIMILAR: "Suena firme, igual que la cerámica de referencia. Tú decides si está bien.",
+        DIFFERENT: "Suena hueco. Repite el golpe y revisa la pieza antes de decidir.",
+        NO_REFERENCE: "Golpe guardado. Para comparar, graba antes una cerámica que sepas firme."
       }[comparison];
       setTapCapture({...res, comparison, referenceId: baseline?.id, distance, message});
       setBanner({kind:comparison === "SIMILAR" ? "info" : "warn", text:message});

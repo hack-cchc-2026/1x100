@@ -29,7 +29,7 @@ rooms:
         required_evidence: ["AUDIO_TAP", "PHOTO"]
         specialty: "REVESTIMIENTOS"
         severity: "CRITICAL"
-        voice_prompt: "Golpea las cuatro esquinas y el centro de las cerámicas junto a la tina y graba tres segundos de audio. Luego toma una foto nítida del paño."
+        voice_prompt: "Golpea las cuatro esquinas y el centro de las cerámicas junto a la tina y graba cinco segundos de audio. Luego toma una foto nítida del paño."
         tolerance_ref: "Manual de Tolerancias CDT/CChC (3ª ed. 2018) — Tolerancia 0 para cerámicas sopladas"
         remediation_template: "Retirar palmetas huecas, preparar sustrato, reinstalar con adhesivo adecuado y fraguar según Manual de Tolerancias CDT/CChC."
 
@@ -87,7 +87,7 @@ rooms:
         required_evidence: ["AUDIO_TAP", "PHOTO"]
         specialty: "REVESTIMIENTOS"
         severity: "HIGH"
-        voice_prompt: "Golpea suavemente los paños de cerámica sobre la cubierta durante tres segundos y toma una foto de frente."
+        voice_prompt: "Golpea suavemente los paños de cerámica sobre la cubierta durante cinco segundos y toma una foto de frente."
         tolerance_ref: "Manual de Tolerancias CDT/CChC (3ª ed. 2018) — Revestimientos cerámicos de cocina"
         remediation_template: "Reponer piezas con sonido hueco y uniformar cantería/frague del paño afectado."
 
@@ -96,12 +96,12 @@ rooms:
     steps:
       - step_code: "DIFERENCIAL_Y_ROTULACION"
         order: 1
-        title: "Prueba física de diferencial y rotulación de circuitos"
-        capture_mode: "GUIDED_PHYSICAL_AND_PHOTO"
-        required_evidence: ["PHYSICAL_CONFIRM", "PHOTO"]
+        title: "Rotulación y estado exterior del tablero (solo observar)"
+        capture_mode: "PHOTO_VLM"
+        required_evidence: ["PHOTO"]
         specialty: "ELECTRICIDAD"
         severity: "CRITICAL"
-        voice_prompt: "Presiona el botón de test del diferencial para confirmar disparo físico, revisa con tester si aplica y fotografía la rotulación de circuitos. No se infieren fallas ocultas tras muro."
+        voice_prompt: "Solo observa, sin tocar: toma una foto del tablero cerrado, con sus etiquetas a la vista. No lo abras, no presiones botones ni interruptores y no hagas pruebas eléctricas. Las pruebas las hace un instalador autorizado SEC."
         tolerance_ref: "Normativa SEC RIC — Protección diferencial y rotulación legible de tableros"
         remediation_template: "Normalizar protección diferencial/disyuntor con instalador SEC autorizado y rotular claramente todos los circuitos."
 

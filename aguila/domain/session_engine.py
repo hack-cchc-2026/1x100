@@ -128,7 +128,7 @@ def missing_evidence_prompt(
             "Ya guardé el audio. Falta la foto del paño. ¿La tomamos ahora o dejamos este punto pendiente?",
         )
     labels = {
-        "AUDIO_TAP": "la grabación acústica de 3 segundos",
+        "AUDIO_TAP": "la grabación acústica de 5 segundos",
         "PHOTO": "la foto nítida del elemento",
         "PHYSICAL_CONFIRM": "la confirmación de la prueba física",
     }

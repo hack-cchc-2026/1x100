@@ -53,7 +53,7 @@ def analyze_ceramic_tap_wav(wav_bytes: bytes) -> AcousticTapResult:
             clipping_detected=True,
             guidance_message=(
                 "Audio saturado (clipping detectado). Aleja el teléfono unos 20-30 cm "
-                "y vuelve a grabar el golpe durante 3 segundos."
+                "y vuelve a grabar el golpe durante 5 segundos."
             ),
         )
 
@@ -69,7 +69,7 @@ def analyze_ceramic_tap_wav(wav_bytes: bytes) -> AcousticTapResult:
             clipping_detected=False,
             guidance_message=(
                 "Señal insuficiente o silencio detectado. Golpea la cerámica con firmeza "
-                "a 10-20 cm del micrófono y vuelve a grabar 3 segundos."
+                "a 10-20 cm del micrófono y vuelve a grabar 5 segundos."
             ),
         )
 

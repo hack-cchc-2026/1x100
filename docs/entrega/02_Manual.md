@@ -117,7 +117,7 @@ La [investigación de Buildings sobre impactos en cerámicas](https://www.mdpi.c
 | IndexedDB y service worker | Mantienen pauta y operaciones pendientes después de precargar. | La voz remota y la bandeja compartida requieren conectividad. |
 | Gemma 4 E2B, Ollama y faster-whisper | El nodo externo transcribe voz. El modelo recibe texto y contexto. Hay reglas de respaldo. | La captura y validación de fotos no demuestra interpretación visual nativa. Florence queda fuera por decisión del equipo. |
 | Comparación acústica local | Compara tres impactos con una referencia en condiciones equivalentes. | La prueba es experimental. La decisión de conformidad corresponde al inspector. |
-| Catálogo y entrecruce | 87 criterios locales, incluidos 84 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
+| Catálogo y entrecruce | 114 criterios locales, incluidos 111 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
 | Planificador | Playbooks y cálculo determinista de recursos, costos y plazos. | Las cifras son ejemplos. En desarrollo se pueden simular días hábiles durante el fin de semana. |
 | FastAPI y datos | SQLite por defecto y alternativa PostgreSQL por obra. Notificaciones simuladas en la demo. | Confirmar el motor desplegado. La migración no mueve fotografías ni audios al almacenamiento de objetos. |
 | Desempeño | Puntaje, tamaño de muestra y certeza para el encargado. | Índice experimental. No decide pagos ni adjudicaciones. |

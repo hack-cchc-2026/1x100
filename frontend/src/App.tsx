@@ -735,9 +735,9 @@ export default function App({
       const distance = baseline ? compareDistance(baseline.profile, res.profile) : undefined;
       const comparison = baseline ? compare(baseline.profile, res.profile) : "NO_REFERENCE";
       const message = {
-        SIMILAR: "Suena similar a la referencia. Tú decides si está bien.",
-        DIFFERENT: "Suena distinto de la referencia. Repite el golpe y revisa la pieza antes de decidir.",
-        NO_REFERENCE: "Golpe guardado. Para comparar, graba antes una cerámica que sepas firme."
+        SIMILAR: "Sonido similar a la referencia. No se detectaron diferencias acústicas significativas.",
+        DIFFERENT: "Sonido diferente a la referencia. Esta diferencia por sí sola no permite concluir que la cerámica esté mal instalada. Se recomienda una revisión adicional.",
+        NO_REFERENCE: "Resultado no concluyente. Graba una referencia verificada del mismo paño y repite la prueba."
       }[comparison];
       setTapCapture({...res, comparison, referenceId: baseline?.id, distance, message});
       setBanner({kind:comparison === "SIMILAR" ? "info" : "warn", text:message});

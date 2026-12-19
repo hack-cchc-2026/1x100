@@ -83,7 +83,7 @@ export async function recordTap(
     const profile = fingerprint(samples, ctx.sampleRate);
     if (!profile) {
       throw new Error(
-        "Audio inconcluso. Da entre 3 y 5 golpes firmes y separados en 5 segundos."
+        "Resultado no concluyente. Repite la prueba en mejores condiciones con 3 a 5 golpes separados en 5 segundos."
       );
     }
     const summary = summarizeSpectrum(profile);

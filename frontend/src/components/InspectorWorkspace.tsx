@@ -853,13 +853,13 @@ export function InspectorWorkspace({
                   } else if (tapCapture?.comparison === "DIFFERENT") {
                     proactive = {
                       kind: "warn",
-                      text: "Suena distinto de la referencia. Repite los golpes en el mismo punto. Toma una foto del paño y, si lo confirmas, toca Tiene problema.",
+                      text: tapCapture.message,
                       canPrepareFinding: true,
                     };
                   } else if (tapCapture?.comparison === "NO_REFERENCE") {
                     proactive = {
                       kind: "info",
-                      text: "Golpe guardado. Para comparar, graba antes una cerámica que sepas firme del mismo paño.",
+                      text: tapCapture.message,
                     };
                   } else if (canMarkOk) {
                     proactive = {
@@ -1154,7 +1154,7 @@ export function InspectorWorkspace({
                                   className="btn btn-compact btn-warn"
                                   onClick={() => {
                                     const note =
-                                      "Sonido distinto a referencia verificada (posible oquedad)";
+                                      "Sonido diferente a la referencia. Se solicita revisión adicional de la instalación.";
                                     appendQuickChip(note);
                                     setPendingVoiceOutcome("OBSERVED");
                                   }}

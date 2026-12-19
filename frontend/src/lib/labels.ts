@@ -59,8 +59,9 @@ const DELIVERY_STATUS_LABELS: Record<string, string> = {
 };
 
 const ACOUSTIC_LABELS: Record<string, string> = {
-  HOLLOW_SUSPECTED: "Posible sonido hueco (referencial)",
-  SOLID_LIKELY: "Sonido firme (referencial)",
+  HOLLOW_SUSPECTED: "Predominan las frecuencias bajas. Revisar la pieza.",
+  SOLID_LIKELY: "Predominan las frecuencias altas. Confirmar en terreno.",
+  INCONCLUSIVE_NOISE: "Resultado no concluyente",
   INCONCLUSIVE: "Resultado no concluyente",
   SILENCE_OR_LOW_SIGNAL: "Audio muy bajo, repetir golpe",
   CLIPPING: "Audio saturado, alejar un poco",

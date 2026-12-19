@@ -23,9 +23,9 @@ Reiniciar backend y nodo actualizado (`scripts/inference_node.py`). Comprobar `/
 
 ## Consulta del inspector
 
-Captura una foto nítida. Pulsa **Consultar foto con Gemma** o selecciona **Adjuntar esta foto a mis preguntas por voz o texto** antes de hablar o escribir. La selección se reinicia al cambiar de foto o control. Las consultas normativas rápidas siguen siendo de texto.
+Captura entre 1 y 4 fotos nítidas (máximo 4 fotos por control y por turno). Pulsa **Consultar foto(s) con Gemma** o selecciona **Adjuntar foto(s) a mis consultas por voz o texto** antes de hablar o escribir. La selección se reinicia al cambiar de fotos o control. Las consultas normativas rápidas siguen siendo de texto.
 
-La PWA envía el JPEG del control por multipart a `/api/v1/agent/turn`. El servidor comprueba sesión, control y calidad, elimina metadatos y adjunta una imagen al mensaje de usuario. La etiqueta **Respuesta con foto** indica que el nodo respondió a esa petición. La consulta no registra hallazgos ni marca conformidad. Al guardar un hallazgo con evidencia válida y visión habilitada, la evaluación visual se guarda por separado de la decisión humana. Si el modelo falla se conserva el hallazgo.
+La PWA envía los JPEG del control por multipart (`photos`, compatible también con `photo` único) a `/api/v1/agent/turn`. El servidor comprueba sesión, control, tope de 4 imágenes y calidad, elimina metadatos EXIF/GPS, reescala lotes multi-foto a un máximo de `768 px` (conservando `1280 px` en bóveda y en foto única) y adjunta las imágenes al mensaje de usuario. La etiqueta **Respuesta con foto** indica que el nodo respondió a esa petición. La consulta no registra hallazgos ni marca conformidad. Al guardar un hallazgo con evidencia válida y visión habilitada, la evaluación visual (incluidas fotos extra en `extra_photos`) se guarda por separado de la decisión humana. Si el modelo falla se conserva el hallazgo.
 
 ## Comprobación del nodo real
 

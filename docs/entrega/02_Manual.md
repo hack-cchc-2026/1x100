@@ -1,10 +1,10 @@
 # Águila | Manual del equipo 1X100
 
-Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · Versión de referencia [f2cdc74](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74)
+Hack CChC 2026 · Track 2 · 19 de diciembre de 2026 · Fuente viva en Markdown *(versión PDF de apoyo: [`02_Manual.pdf`](02_Manual.pdf) · índice maestro: [`docs/INDEX.md`](../INDEX.md))*
 
 **Objetivo del domingo.** Mostrar cómo el jefe de obra puede comprobar qué falta por inspeccionar, elegir una reparación y revisar el resultado antes de entregar un departamento. El lunes proponemos iniciar un piloto acompañado con datos de ejemplo.
 
-[Probar la aplicación](https://aguila.feliperiquel.me/app) · [Presentación](01_Presentacion.pptx) · [Planilla de costos y piloto](03_Finanzas_y_piloto.xlsx) · [Plano A101](../../data/demo/planos/Plano_demo_Aguila_A101.pdf)
+[Probar la aplicación](https://aguila.feliperiquel.me/app) · [Presentación](01_Presentacion.pptx) · [Plan de pitch y demo (.docx)](../pitch/aguila/Aguila_Plan_Pitch_y_Demo_1X100.docx) · [Planilla de costos y piloto](03_Finanzas_y_piloto.xlsx) · [Plano A101](../../data/demo/planos/Plano_demo_Aguila_A101.pdf)
 
 ## 1. Guion oral y ficha del proyecto
 
@@ -30,12 +30,12 @@ Buscamos dos constructoras para un piloto de 60 días. Queremos medir cuántos c
 
 ## 2. Demo y contingencias
 
-**Preparación.** Abrir la aplicación con señal, aceptar permisos de cámara y micrófono, precargar la visita y tener el [PDF local](../../data/demo/planos/Plano_demo_Aguila_A101.pdf). Preparar una cerámica de referencia verificada y un caso previo de cierre autorizado con fotos distintas. Etiquetar las simulaciones. Las dos imágenes de apoyo del baño no acreditan una reparación.
+**Preparación.** Abrir la aplicación con señal (`aguila-shell-v22`), aceptar permisos de cámara y micrófono, precargar la visita y tener el [PDF local](../../data/demo/planos/Plano_demo_Aguila_A101.pdf). Preparar una cerámica de referencia verificada y un caso previo de cierre autorizado con fotos distintas. Etiquetar las simulaciones. Las imágenes de apoyo del baño y las [16 fotos de muestra de fallas](../../data/demo/fotos-muestra-fallas/README.md) sirven para ensayar la captura, pero no acreditan una reparación real.
 
 | Tiempo propuesto | Acción del equipo | Qué debe ver el jurado |
 |---|---|---|
 | 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y nueve controles. La terraza se declara fuera de alcance. |
-| 20–45 s | Consultar por voz con señal. En modo avión, registrar la foto y tres golpes sobre la palmeta, con referencia ya preparada. | El progreso queda local. Un indicio acústico requiere criterio del inspector. |
+| 20–45 s | Consultar por voz con señal (`Hablar con Águila`). En modo avión, registrar hasta 4 fotos validadas a `640 px` y 3 a 6 golpes en 5 s sobre la palmeta, con referencia ya preparada. | El progreso queda local y se muestra el razonamiento del agente. Un indicio acústico requiere criterio del inspector. |
 | 45–60 s | Restablecer señal, sincronizar y mostrar los pendientes. | Distinguir cobertura de cumplimiento. Verificar que el registro no se duplica. |
 | 60–75 s | Como encargado, abrir Proponer soluciones sobre el caso preparado, comparar costo y plazo y elegir una opción. | Queda un plan seleccionado y el hallazgo sigue abierto. |
 | 75–90 s | Comparar antes y después en el caso de reparación preparado. Confirmar o reabrir con motivo. | Una persona toma la decisión final. Mostrar Desempeño si sobra tiempo. |
@@ -114,9 +114,9 @@ La [investigación de Buildings sobre impactos en cerámicas](https://www.mdpi.c
 | Componente | Capacidad en el corte | Límite que se debe explicar |
 |---|---|---|
 | React, TypeScript, Vite, PDF.js | La PWA procesa rótulos de PDF y conserva el alcance de la visita. | Sin OCR ni medición de superficies. Corregir etiquetas manualmente. |
-| IndexedDB y service worker | Mantienen pauta y operaciones pendientes después de precargar. | La voz remota y la bandeja compartida requieren conectividad. |
-| Gemma 4 E2B, Ollama y faster-whisper | El nodo externo transcribe voz. El modelo recibe texto y contexto. Hay reglas de respaldo. | La captura y validación de fotos no demuestra interpretación visual nativa. Florence queda fuera por decisión del equipo. |
-| Comparación acústica local | Compara tres impactos con una referencia en condiciones equivalentes. | La prueba es experimental. La decisión de conformidad corresponde al inspector. |
+| IndexedDB y service worker | Mantienen pauta y operaciones pendientes después de precargar (`aguila-shell-v22` con `Cache-Control: no-cache`). | La voz remota y la bandeja compartida requieren conectividad. |
+| Gemma 4 E2B, Ollama y faster-whisper | El nodo externo transcribe voz, procesa texto, telemetría acústica (`tap_summary`) y hasta 4 fotos (`768 px` en VLM) con guardrails (`AGENTE_VISUAL_VALIDACION.md`), trazas `reasoning_steps` y reglas de respaldo. | El chequeo visual remoto requiere `VLM_DRY_RUN=false` en servidor (`true` por defecto en el repo) y no certifica conformidad por sí solo. Florence queda fuera por decisión del equipo. |
+| Comparación acústica local | Ventana de 5 s (descarta 250 ms iniciales en capturas `>= 4 s`), 3 a 6 golpes consistentes contra referencia y resumen DSP enviado al copiloto. | La prueba es experimental. La decisión de conformidad corresponde al inspector. |
 | Catálogo y entrecruce | 114 criterios locales, incluidos 111 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
 | Planificador | Playbooks y cálculo determinista de recursos, costos y plazos. | Las cifras son ejemplos. En desarrollo se pueden simular días hábiles durante el fin de semana. |
 | FastAPI y datos | SQLite por defecto y alternativa PostgreSQL por obra. Notificaciones simuladas en la demo. | Confirmar el motor desplegado. La migración no mueve fotografías ni audios al almacenamiento de objetos. |
@@ -177,12 +177,12 @@ En la hoja Piloto, registrar un código de par anónimo, método, controles apli
 
 ## 8. Entrega y continuidad técnica
 
-**Corte de trabajo.** Pruebas locales en f2cdc74, con el control eléctrico de zona húmeda del PR #46. El documento de traspaso original es histórico. La decisión vigente del equipo es excluir Florence. No se desplegó código al preparar esta entrega.
+**Corte de trabajo.** Pruebas locales verificadas sobre `main` (incluyendo los 114 criterios del PR #46, multi-foto + 5 s del PR #44, validación visual del PR #42 y banco de 16 fotos del PR #49). El documento de traspaso [`docs/HANDOFF.md`](../HANDOFF.md) está sincronizado con este corte. La decisión vigente del equipo es excluir Florence.
 
 | Comprobación | Resultado y alcance |
 |---|---|
-| Pruebas locales | Pasaron 108 pruebas de backend con PostgreSQL temporal habilitado, incluidas las tres de integración. El ensayo local verifica los importes y los dos plazos del 302. |
-| Interfaz | 33 pruebas de Node aprobadas en f2cdc74. Se verificó además la generación local de ambos informes y el manejo de un JSON inválido. |
+| Pruebas locales de backend | `pytest -q`: **105 passed, 3 skipped** en SQLite local *(108/108 con PostgreSQL temporal habilitado vía `AGUILA_TEST_POSTGRES_URL`)*. El ensayo local verifica los importes y los dos plazos del 302. |
+| Interfaz y build | **33 pruebas de Node aprobadas** (`0 fail`), `npx tsc --noEmit` y `npm run build` en verde. Se verificó además la generación local de ambos informes y el manejo de un JSON inválido. |
 | Acceso público (corte anterior) | Portada, aplicación y salud respondieron HTTP 200. El plano de ejemplo respondió como PDF. El QR se decodificó como https://aguila.feliperiquel.me. |
 | API publicada (corte anterior) | El esquema anuncia las rutas de conversación, revisión normativa, opciones, plan de reparación y desempeño. Falta confirmar la versión exacta desplegada y el recorrido completo. |
 | Pendientes del piloto | Probar identidad Supabase real, aislamiento, persistencia y restauración de fotos y audio. Medir latencia, limitar cargas, validar el calendario de obra y revisar criterios con profesionales. |
@@ -196,4 +196,4 @@ En la hoja Piloto, registrar un código de par anónimo, método, controles apli
 
 ### Fuentes y material de apoyo
 
-[Repositorio al corte](https://github.com/hack-cchc-2026/1x100/tree/f2cdc74) · [Documentación histórica y gráficos de AGY](../negocio/) · [Guion editable](02_Manual.md)
+[Índice maestro](../INDEX.md) · [Detalle técnico](../README_TECNICO.md) · [Archivo histórico de negocio](../negocio/README.md) · [Guion editable](02_Manual.md)

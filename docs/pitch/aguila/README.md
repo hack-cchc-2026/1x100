@@ -1,6 +1,12 @@
-# Águila — kit documental para el pitch
+# Águila · Kit documental para el pitch
 
-Material del caso de demostración **Condominio Parque Los Boldos**, con la identidad oficial Cordillera & Obra y el logotipo del proyecto. Los datos del caso son ficticios; no son válidos para construcción.
+> **Índice general:** [docs/INDEX.md](../../INDEX.md) · **Entrega oficial:** [docs/entrega/README.md](../../entrega/README.md)
+
+Material del caso de demostración **Condominio Parque Los Boldos** (`DEPTO-302`), con la identidad visual del proyecto. Los datos del caso son ficticios; no son válidos para construcción.
+
+## Plan de pitch y demostración
+
+- [Plan de pitch y demo (DOCX)](Aguila_Plan_Pitch_y_Demo_1X100.docx): secuencia de ensayo de 180 segundos, roles y guía de coordinación para la exposición ante el jurado.
 
 ## Material de presentación
 

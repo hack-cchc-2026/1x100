@@ -1,3 +1,6 @@
+> [!NOTE]
+> **ARCHIVO HISTÓRICO.** Borrador de innovación y pitch previo al cierre oficial. Algunas métricas tempranas fueron depuradas en [`docs/PROBLEMA_PITCH.md`](../PROBLEMA_PITCH.md). Para el guion y las cifras oficiales del jurado, consulta [`docs/entrega/README.md`](../entrega/README.md) y [`docs/INDEX.md`](../INDEX.md).
+
 # Dossier de Innovación, Negocio y Pitch — Águila
 
 > **Claim de marca:** *Águila · Visión de altura para la obra.*  

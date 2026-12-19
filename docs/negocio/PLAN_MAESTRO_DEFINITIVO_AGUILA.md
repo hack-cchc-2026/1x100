@@ -1,3 +1,6 @@
+> [!NOTE]
+> **ARCHIVO HISTÓRICO.** Borrador estratégico previo al cierre de entrega. Contiene métricas tempranas que fueron reemplazadas por las cifras verificadas de [`docs/PROBLEMA_PITCH.md`](../PROBLEMA_PITCH.md). Para presentar o defender el proyecto ante el jurado, usa exclusivamente [`docs/entrega/README.md`](../entrega/README.md) y el índice [`docs/INDEX.md`](../INDEX.md).
+
 # Plan Maestro Definitivo — Águila (`1X100` · Hack 2026 CChC)
 
 > **Claim:** *Águila · Visión de altura para la obra.*  

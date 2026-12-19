@@ -1,3 +1,6 @@
+> [!NOTE]
+> **DOCUMENTO HISTÓRICO DE PIVOTE.** Conserva el origen del pivote Águila 2.0 y los textos iniciales del viernes 18 de diciembre. Para el estado técnico actual y el paquete oficial de entrega, consulta [`docs/INDEX.md`](INDEX.md), [`docs/entrega/README.md`](entrega/README.md) y [`README.md`](../README.md).
+
 # Documento Cero — Águila 2.0 (Pivote Oficial Hack 2026 CChC)
 
 > **Equipo:** **1X100** — Felipe Riquelme (Líder · Contacto principal), Alexander Colque, Rodolfo Recabarren  
@@ -81,7 +84,7 @@ Ver metodología, fuentes, preguntas al mentor y supuestos en [FUNDAMENTACION_PR
 
 ## 5. Arquitectura Técnica de 2 Capas (Sin Servidor Central en Obra)
 
-1. **Capa 1 — Offline-First (Celular gama media-baja):** guía por voz nativa (`Web Speech API`), validación de nitidez/brillo on-device (Laplaciano 2D), análisis acústico FFT de 3 s sobre golpe en cerámica y cola offline. Funciona en subterráneo -3 o piso 24 sin señal.
+1. **Capa 1 — Offline-First (Celular gama media-baja):** guía por voz nativa (`Web Speech API`), validación de nitidez/brillo on-device (Laplaciano 2D a `640 px`), análisis acústico FFT de 5 s (3 a 6 golpes) sobre cerámica y cola offline. Funciona en subterráneo -3 o piso 24 sin señal.
 2. **Capa 2 — Backend Modular FastAPI + SQLite WAL + Outbox:** cruza contratos activos YAML, comprime evidencia JPEG (`< 150 KB`), gestiona notificaciones con TTL anti-ráfaga (`120 s`), bloquea/libera unidades y genera el Acta de Recepción exportable a iConstruye/ERP. *(VLM externo desactivado por defecto con `VLM_DRY_RUN=true`.)*
 
 ---

@@ -1,6 +1,6 @@
 ---
 name: ux-inspeccion-movil
-description: Usar al diseñar, construir o revisar pantallas de la PWA de Águila (React + Tailwind) para el inspector, el subcontratista o el administrador, incluida la accesibilidad.
+description: Usar al diseñar, construir o revisar pantallas de la PWA de Águila (React + CSS nativo con tokens en frontend/src/theme.css y docs/BRAND.md) para el inspector, el subcontratista o el administrador, incluida la accesibilidad.
 ---
 
 # UX de la PWA de Águila en terreno
@@ -38,10 +38,10 @@ El flujo de la demo (`docs/FUNDAMENTACION_PROBLEMA.md`) es la referencia: baño 
 - Texto alternativo en fotos de evidencia: recinto, paso y estado ("Baño, paso B-03, antes").
 - Respetar `prefers-reduced-motion` y permitir zoom hasta 200 % sin romper el diseño.
 
-## Tailwind
+## Sistema visual y tokens CSS (`docs/BRAND.md`)
 
-- Diseño mobile-first: estilos base para 360 px de ancho, y `md:` / `lg:` solo para el tablero del administrador.
-- Definir los colores de estado y severidad una vez en `tailwind.config` y reutilizarlos; no inventar tonos por pantalla.
+- Diseño mobile-first: estilos base para 360 px de ancho, y breakpoints responsivos solo donde el tablero del encargado o la landing lo necesiten.
+- Definir y reutilizar tokens de color, tipografía y radios en `frontend/src/theme.css` (`docs/BRAND.md`, Opción B: Basalto y Caliza + Field Instrument `/app`); no inventar tonos por pantalla ni introducir Tailwind CSS.
 
 ## Cómo revisar una pantalla
 

@@ -1,3 +1,6 @@
+> [!NOTE]
+> **ARCHIVO HISTÓRICO.** Modelo financiero de trabajo previo a la consolidación oficial. La planilla viva conciliada para defensa ante el jurado está en [`docs/entrega/03_Finanzas_y_piloto.xlsx`](../entrega/03_Finanzas_y_piloto.xlsx) y explicada en la sección 6 de [`docs/entrega/02_Manual.md`](../entrega/02_Manual.md). Ver [`docs/INDEX.md`](../INDEX.md).
+
 # Desglose Detallado de Costes, Inferencia IA y Unit Economics — Águila
 
 > **Fecha base:** Diciembre 2026 · **Mercado objetivo:** Edificación residencial en altura en Chile  

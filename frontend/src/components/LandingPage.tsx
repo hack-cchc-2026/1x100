@@ -81,9 +81,9 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 </a>
               </div>
               <div className="landing-spec-strip" aria-label="Capacidades técnicas clave">
-                <span>114 REGLAS LOCALES</span>
-                <span>640PX NITIDEZ + MOVIMIENTO</span>
-                <span>CIERRE HUMANO OBLIGATORIO</span>
+                <span>114 CRITERIOS LOCALES</span>
+                <span>HASTA 4 FOTOS · 640PX NITIDEZ</span>
+                <span>GOLPE 5 S · CIERRE HUMANO</span>
               </div>
             </div>
           </div>
@@ -123,8 +123,9 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 </div>
                 <h3>Terreno sin red</h3>
                 <p>
-                  Voz guiada con el copiloto, prueba acústica FFT de 3 s y
-                  chequeo de nitidez a 640px guardado directo en el teléfono.
+                  Voz guiada con el copiloto, prueba acústica FFT de 5 s y
+                  hasta 4 fotos validadas a 640px guardadas directo en el
+                  teléfono.
                 </p>
               </article>
 
@@ -152,39 +153,40 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                 retrabajos y postventa
               </h2>
               <p className="landing-section-desc dark">
-                Entre subterráneos sin cobertura, ~50% de rotación laboral anual
-                (INE) y hasta 70% de subcontratación en obra fina, depender de
-                planillas y fotos sueltas deja a la obra sin respaldo frente a
-                garantías legales del Art. 18 LGUC.
+                En la etapa de terminaciones y preentrega, depender de planillas
+                aisladas y fotos sueltas dificulta saber qué controles faltan
+                por cerrar y qué se corrigió antes de entregar, exponiendo a la
+                constructora a atrasos, retrabajos y postventa bajo el Art. 18
+                LGUC.
               </p>
             </div>
 
             <div className="telemetry-stats" role="list">
               <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">22%</div>
+                <div className="telemetry-value">494</div>
                 <div className="telemetry-label">
-                  Partidas con retrabajo en obra fina
+                  Empresas medianas en edificación residencial (24,8 M UF)
                 </div>
                 <div className="telemetry-source">
-                  Matrix Consulting / CChC
+                  SII actividad 410010 · 2025
                 </div>
               </article>
               <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">90%</div>
+                <div className="telemetry-value">82%</div>
                 <div className="telemetry-label">
-                  Proyectos con fallas críticas en postventa
+                  Requerimientos de postventa en departamentos el primer año
                 </div>
                 <div className="telemetry-source">
-                  PlanOK · Art. 18 LGUC
+                  PlanOK Q1 2026 · Art. 18 LGUC
                 </div>
               </article>
               <article className="telemetry-cell" role="listitem">
-                <div className="telemetry-value">5% a 12%</div>
+                <div className="telemetry-value">28 a 33 d</div>
                 <div className="telemetry-label">
-                  Costo estimado de no-calidad y retrabajos
+                  Promedio de inspección en postventa frente a 11 d de reparación
                 </div>
                 <div className="telemetry-source">
-                  Serpell y Alarcón, UC
+                  PlanOK Q1 2026
                 </div>
               </article>
             </div>

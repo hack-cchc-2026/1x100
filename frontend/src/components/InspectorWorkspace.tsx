@@ -1217,7 +1217,7 @@ export function InspectorWorkspace({
                                       <span className="photo-element-label">{p.visibleElements.map(element => VISIBLE_ELEMENT_LABELS[element]).join(", ")}</span>
                                     )}
                                     <div
-                                      className={`photo-telemetry-bar ${p.isAcceptable && !p.reviewPending ? "ok" : "warn"}`}
+                                      className={`photo-telemetry-bar ${p.isAcceptable && !p.reviewPending && !p.manualReview ? "ok" : "warn"}`}
                                       aria-live="polite"
                                     >
                                       {p.isAcceptable ? (
@@ -1226,7 +1226,7 @@ export function InspectorWorkspace({
                                             ? "Pendiente de sincronización"
                                             : p.reviewPending
                                               ? "Pendiente de revisión"
-                                              : "Foto lista"}
+                                              : p.manualReview ? "Modo manual · sin IA" : "Foto lista"}
                                         </strong>
                                       ) : (
                                         <>

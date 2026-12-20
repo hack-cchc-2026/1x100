@@ -151,3 +151,13 @@ export function staleControlReviewOpIds(
     )
     .map((op) => op.op_id);
 }
+
+/** Una respuesta vacía o una captura manual nunca acreditan una lectura del modelo. */
+export function photoReviewMode(status: number, body: unknown) {
+  if (status !== 200 || !body || typeof body !== "object") return "pending";
+  const r = body as Record<string, unknown>;
+  if (r.verdict === "OFF") return "manual";
+  return r.verdict === "MATCH" && r.aligned === true &&
+    r.visual_validation_status === "aligned" && r.second_read === true
+    ? "verified" : "pending";
+}

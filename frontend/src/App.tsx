@@ -26,7 +26,7 @@ import {
 } from "./lib/idb";
 import { formatEvidenceKind, formatPhotoIssues } from "./lib/labels";
 import { processAndCheckPhoto, type ClientPhotoCheck } from "./lib/photoCheck";
-import { parseVisualAlignmentResponse, formatVisualRejectionAlert, type VisualAlignmentResult } from "./lib/visualGate";
+import { photoReviewMode, parseVisualAlignmentResponse, formatVisualRejectionAlert, type VisualAlignmentResult } from "./lib/visualGate";
 import { reviewElements, VISIBLE_ELEMENT_LABELS } from "./lib/bedroomVisualGuide";
 import { speakSpanish, stopSpeaking } from "./lib/voice";
 import { evaluateStep, measurementBlocker, restoreNormativeInputs, serializeInputs } from "./lib/normativeCheck";
@@ -986,7 +986,8 @@ export default function App({
                 { method: "POST", body: fd, signal: AbortSignal.timeout(45000) }
               );
               const review = await response.json().catch(() => null);
-              check.visibleElements = reviewElements(review);
+              const mode = photoReviewMode(response.status, review);
+              if (mode === "verified") check.visibleElements = reviewElements(review);
               const parsedRejection = parseVisualAlignmentResponse(
                 response.status,
                 review,
@@ -1005,14 +1006,14 @@ export default function App({
                   [activeCtrl.instance_id]: rejectionObj,
                 }));
                 rejection = formatVisualRejectionAlert(rejectionObj, activeCtrl.title);
-              } else if (
-                !response.ok ||
-                review?.verdict === "UNCERTAIN" ||
-                review?.verdict === "UNAVAILABLE"
-              ) {
+              } else if (mode === "manual") {
+                check.manualReview = true;
+              } else if (mode === "pending") {
                 check.reviewPending = true;
                 check.visualValidationStatus = "pending_visual_verification";
-                check.reviewMessage = typeof review?.message === "string" ? review.message : undefined;
+                check.reviewMessage = typeof review?.message === "string" ? review.message :
+                  response.ok ? "Respuesta visual incompleta. Repite la verificación." :
+                  `No se pudo verificar la foto (HTTP ${response.status}). Revisa la sesión y la conexión.`;
                 pendingReview = true;
               } else {
                 check.reviewPending = false;
@@ -1025,6 +1026,7 @@ export default function App({
                 });
               }
             } catch {
+              check.reviewMessage = "No llegó la respuesta visual. Revisa la conexión y vuelve a intentarlo.";
               check.reviewPending = true;
               check.visualValidationStatus = "pending_visual_verification";
               pendingReview = true;
@@ -1056,6 +1058,8 @@ export default function App({
       } else if (processed.some(p => p.reviewPending)) {
         const pending = processed.find(p => p.reviewPending);
         setBanner({kind: "warn", text: pending?.reviewMessage ?? "Foto conservada para revisión. Repite la toma o guarda el control pendiente."});
+      } else if (!bad && processed.some(p => p.manualReview)) {
+        setBanner({kind: "warn", text: "Modo manual. Se comprobó la calidad de la foto, sin análisis de IA."});
       } else if (pendingReview && !bad) {
         setBanner({kind: "warn", text: "Foto pendiente de verificación al sincronizar."});
       } else if (bad) {

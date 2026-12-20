@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  photoReviewMode,
   formatVisualRejectionAlert,
   hitlCloseBlockers,
   parseVisualAlignmentResponse,
@@ -114,4 +115,15 @@ test("UI wires visual rejection alert, highlighted VisualGuideCard, and HITL mod
   assert.ok(appSrc.includes('check.visualValidationStatus = "pending_sync"'));
   assert.ok(appSrc.includes("photo_sha256"));
   assert.ok(appSrc.includes("offline_sync"));
+});
+
+test("only a successful double read verifies a capture", () => {
+  const good = {verdict: "MATCH", aligned: true, visual_validation_status: "aligned", second_read: true};
+  assert.equal(photoReviewMode(200, good), "verified");
+  assert.equal(photoReviewMode(200, {verdict: "OFF"}), "manual");
+  assert.equal(photoReviewMode(503, good), "pending");
+  for (const invalid of [null, {}, {...good, second_read: false}, {...good, aligned: false},
+                          {...good, verdict: "UNAVAILABLE"}, {...good, verdict: "UNCERTAIN"}]) {
+    assert.equal(photoReviewMode(200, invalid), "pending");
+  }
 });

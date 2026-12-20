@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import hmac
+import logging
 import tempfile
 from pathlib import Path
 from typing import Any, Literal
@@ -17,6 +18,12 @@ from aguila.backend.security import SecurityMiddleware, MAX_AUDIO_BYTES, read_up
 OLLAMA_URL = os.getenv("AGUILA_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 NODE_TOKEN = os.getenv("AGUILA_INFERENCE_TOKEN", "").strip()
 NODE_TOKEN_REQUIRED = os.getenv("AGUILA_ENV", "development") != "development"
+if not NODE_TOKEN:
+    logging.getLogger(__name__).warning(
+        "AGUILA_INFERENCE_TOKEN no configurado; "
+        + ("las solicitudes de inferencia serán rechazadas." if NODE_TOKEN_REQUIRED
+           else "nodo local sin autenticación. No exponerlo públicamente.")
+    )
 WHISPER_MODEL_NAME = os.getenv("AGUILA_WHISPER_MODEL", "small")
 WHISPER_DEVICE = os.getenv("AGUILA_WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE = os.getenv("AGUILA_WHISPER_COMPUTE", "int8")
@@ -97,31 +104,13 @@ class ChatRequest(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, Any]:
     ollama_ok = False
-    models: list[str] = []
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             res = await client.get(f"{OLLAMA_URL}/api/tags")
-            if res.is_success:
-                ollama_ok = True
-                models = [m.get("name", "") for m in res.json().get("models", [])]
+            ollama_ok = res.is_success
     except httpx.HTTPError:
         ollama_ok = False
-
-    try:
-        import faster_whisper  # noqa: F401
-
-        whisper_installed = True
-    except ImportError:
-        whisper_installed = False
-
-    return {
-        "status": "ok" if ollama_ok else "degraded",
-        "ollama_url": OLLAMA_URL,
-        "ollama_models": models,
-        "faster_whisper_installed": whisper_installed,
-        "whisper_model": WHISPER_MODEL_NAME,
-        "whisper_device": _whisper_active_device,
-    }
+    return {"status": "ok" if ollama_ok else "degraded"}
 
 
 @app.post("/transcribe")

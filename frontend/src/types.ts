@@ -114,6 +114,25 @@ export interface ProtocolsPayload {
   normative_exam?: NormativeExamEnvelope;
 }
 
+export type VisualValidationStatus =
+  | "pending_sync"
+  | "aligned"
+  | "rejected_evidence"
+  | "pending_visual_verification";
+
+export interface VisualAlignmentResult {
+  aligned: boolean;
+  confidence: number;
+  detected_subject: string;
+  rejection_reason: string | null;
+  retry_guidance: string;
+  expected_subject?: string;
+  guide_id?: string | null;
+  verdict?: string;
+  visual_validation_status?: VisualValidationStatus;
+  message?: string;
+}
+
 export interface ControlInstance {
   instance_id: string;
   session_id: string;
@@ -137,6 +156,9 @@ export interface ControlInstance {
   deferred_reason: string;
   normative_checks?: NormativeCheckResult[];
   acoustic_check?: TapCheck | null;
+  visual_validation_status?: VisualValidationStatus;
+  requires_recapture?: boolean;
+  visual_rejection?: VisualAlignmentResult | null;
 }
 
 /** Golpe comparado con la referencia y decisión del inspector (sugerencia, no dictamen). */
@@ -164,7 +186,6 @@ export interface SessionMetrics {
 }
 
 export interface Observation {
-  instance_id?: string | null;
   observation_id: string;
   unit_id: string;
   room_code: string;
@@ -185,6 +206,10 @@ export interface Observation {
   evidence_before_url: string;
   evidence_after_url: string;
   evidence_pending: boolean;
+  session_id?: string | null;
+  instance_id?: string | null;
+  visual_validation_status?: VisualValidationStatus;
+  requires_recapture?: boolean;
   contract_match_verified: boolean;
   contract_code: string;
   clause_ref: string;

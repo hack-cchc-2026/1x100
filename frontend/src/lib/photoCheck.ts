@@ -14,6 +14,10 @@ export interface PhotoQualityMetrics {
 
 export interface ClientPhotoCheck {
   reviewPending?: boolean;
+  reviewMessage?: string;
+  visibleElements?: import("./bedroomVisualGuide").VisibleElement[];
+  visualValidationStatus?: "pending_sync" | "aligned" | "rejected_evidence" | "pending_visual_verification";
+  sha256: string;
   blob: Blob;
   previewUrl: string;
   sizeBytes: number;
@@ -22,6 +26,15 @@ export interface ClientPhotoCheck {
   motionRatio: number;
   isAcceptable: boolean;
   issues: string[];
+}
+
+export async function computeBlobSha256(blob: Blob): Promise<string> {
+  if (!globalThis.crypto?.subtle) return "";
+  const buf = await blob.arrayBuffer();
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 /**
@@ -151,8 +164,10 @@ export async function processAndCheckPhoto(file: File, maxBytes = 153600): Promi
     gray[i] = 0.299 * actual[i * 4] + 0.587 * actual[i * 4 + 1] + 0.114 * actual[i * 4 + 2];
   }
   const quality = analyzeGrayscaleQuality(gray, qw, qh);
+  const sha256 = await computeBlobSha256(blob);
 
   return {
+    sha256,
     blob,
     previewUrl: URL.createObjectURL(blob),
     sizeBytes: blob.size,

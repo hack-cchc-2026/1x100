@@ -1,4 +1,5 @@
 import type { ProtocolsPayload, QueuedOperation, SessionSnapshot, SiteAssignment } from "../types";
+import { staleControlReviewOpIds } from "./visualGate.ts";
 
 let DB_NAME = "aguila_offline_v1";
 
@@ -130,6 +131,11 @@ export async function enqueueOp(op: QueuedOperation, snapshot?: SessionSnapshot)
   const request = store.getAll();
   request.onsuccess = () => {
     const rows = request.result as QueuedOperation[];
+    if (op.kind === "EVALUATE_CONTROL" && op.instance_id) {
+      for (const staleId of staleControlReviewOpIds(rows, op.instance_id)) {
+        store.delete(staleId);
+      }
+    }
     const seq = rows.reduce((max, row) => row.session_id === op.session_id ? Math.max(max, row.seq ?? 0) : max, 0) + 1;
     store.add({...op, seq});
     if (snapshot) tx.objectStore("sessions").put(snapshot);

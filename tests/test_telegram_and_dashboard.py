@@ -34,13 +34,9 @@ def _sharp_jpeg() -> bytes:
 
 def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) -> None:
     calls: list[tuple[str, bytes]] = []
-    fail_document = False
-
     def handler(request: httpx.Request) -> httpx.Response:
         method = request.url.path.rsplit("/", 1)[-1]
         calls.append((method, request.content))
-        if fail_document and method == "sendDocument":
-            return httpx.Response(400, json={"ok": False, "description": "Rejected"})
         return httpx.Response(200, json={"ok": True, "result": {"message_id": len(calls)}})
 
     channel = TelegramHttpChannel(
@@ -89,7 +85,7 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
         assert any(m == "sendMessage" for m, _ in calls)
         calls.clear()
 
-        # Emite informe -> envía tarjeta PNG + ficha HTML + documento + foto evidencia.
+        # Emite el resumen ejecutivo en una tarjeta con enlace al informe completo.
         rep = client.post(
             "/api/v1/sessions/ses_tg_402/reports",
             json={"op_id": "op_tg_rep_1", "actor_id": "Felipe Riquelme"},
@@ -98,14 +94,11 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
         body = rep.json()
         assert body["delivery_status"] == "ALERT_SENT"
         methods = [m for m, _ in calls]
-        assert methods[:3] == ["sendPhoto", "sendMessage", "sendDocument"]
-        assert methods[-1] == "sendPhoto"
-        msg_payload = calls[1][1].decode("utf-8", errors="ignore")
-        assert "Felipe Riquelme" in msg_payload
-        assert "DEPTO-402" in msg_payload
-        assert "Abrir Dashboard en" in msg_payload
-        assert "Conclusión" in json.loads(msg_payload)["text"]
-        assert all(b"Aguila_propuesta.html" not in raw for _, raw in calls)
+        assert methods == ["sendPhoto"]
+        payload = calls[0][1].decode("utf-8", errors="ignore")
+        assert "DEPTO-402" in payload
+        assert "Ver informe completo" in payload
+        assert f"/api/v1/reports/{body['report_id']}/export" in payload
 
         # Replay idempotente con mismo op_id NO vuelve a disparar Telegram.
         calls_before = len(calls)
@@ -120,7 +113,7 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
         resend = client.post(f"/api/v1/reports/{body['report_id']}/send-telegram")
         assert resend.status_code == 200
         assert resend.json()["outcome"] == "PROVIDER_ACCEPTED"
-        assert "html_report" in resend.json()["sent_parts"]
+        assert resend.json()["sent_parts"] == ["card_png"]
 
         # Export HTML ejecutivo autocontenido con foto base64 y trazabilidad del inspector.
         exported = client.get(f"/api/v1/reports/{body['report_id']}/export")
@@ -132,25 +125,20 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
 
         oid = body["findings"][0]["observation_id"]
         route = f"/api/v1/reports/{body['report_id']}/proposals/{oid}/send-telegram"
-        fail_document = True
-        resend = client.post(f"/api/v1/reports/{body['report_id']}/send-telegram")
-        assert resend.json()["delivery_status"] == "DELIVERY_FAILED"
-        assert client.post(route).status_code == 409
-        fail_document = False
-        assert client.post(f"/api/v1/reports/{body['report_id']}/send-telegram").json()["delivery_status"] == "ALERT_SENT"
+        proposal = client.post(route)
+        assert proposal.status_code == 200
+        assert proposal.json()["outcome"] == "PROVIDER_ACCEPTED"
+        assert calls[-1][0] == "sendDocument"
+        assert b"Aguila_propuesta.html" in calls[-1][1]
+        assert b"CLP" in calls[-1][1]
         original = channel.chat_id
         channel.chat_id = "another"
         assert client.post(route).status_code == 409
         channel.chat_id = original
         before = len(calls)
         assert client.post(route.replace(f"/{oid}/", "/otro/")).status_code == 409
-        assert client.post(route).json()["outcome"] == "PROVIDER_ACCEPTED"
-        assert len(calls) == before + 1
-        assert calls[-1][0] == "sendDocument"
-        assert b"Aguila_propuesta.html" in calls[-1][1]
-        assert b"CLP" in calls[-1][1]
         assert client.post(route).json()["duplicate"]
-        assert len(calls) == before + 1
+        assert len(calls) == before
         assert app.state.storage.get_observation(oid).remediation_decision is None
 
 

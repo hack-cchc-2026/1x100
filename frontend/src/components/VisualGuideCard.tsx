@@ -11,7 +11,13 @@ function SafetyNote({ text }: { text: string }) {
 }
 
 /** Static visual reference. The dialog has no access to capture or evaluation handlers. */
-export function VisualGuideCard({ guide }: { guide: VisualGuide }) {
+export function VisualGuideCard({
+  guide,
+  highlighted = false,
+}: {
+  guide: VisualGuide;
+  highlighted?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -34,7 +40,10 @@ export function VisualGuideCard({ guide }: { guide: VisualGuide }) {
   }
 
   return (
-    <aside className="visual-guide" aria-label="Referencia visual del control">
+    <aside
+      className={`visual-guide${highlighted ? " visual-guide-highlighted" : ""}`}
+      aria-label="Referencia visual del control"
+    >
       <button
         ref={trigger}
         type="button"
@@ -46,7 +55,9 @@ export function VisualGuideCard({ guide }: { guide: VisualGuide }) {
         {!imageFailed && <img className="visual-guide-thumbnail" src={guide.image} alt={guide.alt}
           loading="eager" decoding="async" onError={() => setImageFailed(true)} />}
         <span className="visual-guide-copy">
-          <span className="visual-guide-eyebrow">Referencia correcta</span>
+          <span className="visual-guide-eyebrow">
+            {highlighted ? "Guía obligatoria para corregir foto" : "Referencia correcta"}
+          </span>
           <strong className="visual-guide-title">{guide.title}</strong>
           <span className="visual-guide-focus">{guide.focus}</span>
           {guide.safetyNote && <span className="visual-guide-compact-safety">Solo revisión visual</span>}

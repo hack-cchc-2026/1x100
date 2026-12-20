@@ -38,7 +38,7 @@ La transcripción de archivos tiene dos variables opcionales, `AGUILA_AZURE_STT_
 
 `CREATE_REPORT` respeta el orden de la cola del inspector. El agente recibe referencias estructuradas de los hallazgos y los controles pendientes, sin importes, documentos, fotos, notas privadas ni identificadores personales. Solo devuelve una permutación de identificadores existentes. La prioridad crítica está impuesta por código. Los datos que renderizan cada nueva versión se congelan en SQLite/PostgreSQL como parte del JSON de la versión. Ante timeout, rechazo o falta de conectividad, se utiliza el orden determinista.
 
-Con Foundry, el envío automático de Telegram después del clic humano «Enviar informe» se realiza después de la respuesta HTTP, con estado pendiente y posterior actualización de entrega. Si se interrumpe el proceso, el informe persistido permanece disponible para reenvío humano. Las versiones antiguas siguen disponibles mediante su renderizado anterior.
+Con Foundry, el envío automático de Telegram después del clic humano «Enviar informe» se realiza después de la respuesta HTTP, con estado pendiente y posterior actualización de entrega. Telegram recibe una sola tarjeta compacta con métricas, hallazgos prioritarios y registros pendientes. El informe HTML completo y sus evidencias se consultan en Águila mediante el botón de acceso cuando existe una URL pública HTTPS. Si se interrumpe el proceso, el informe persistido permanece disponible para reenvío humano. Las versiones antiguas siguen disponibles mediante su renderizado anterior.
 
 ## Comprobación
 

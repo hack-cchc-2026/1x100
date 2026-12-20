@@ -11,8 +11,9 @@ import os
 import re
 import secrets
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -21,6 +22,7 @@ from pydantic import BaseModel, SecretStr
 COOKIE = "__Host-aguila"
 DEMO_COOKIE = "__Host-aguila-demo"
 DEMO_DOMAIN = "@aguila-demo.test"
+DEMO_SITE_ID = "demo-sandbox"
 DEMO_GUEST_TTL = 8 * 3600
 # El correo no es secreto; la contraseña solo existe en variables del servidor.
 DEMO_ACCOUNTS = {
@@ -30,6 +32,7 @@ DEMO_ACCOUNTS = {
                   "AGUILA_DEMO_ENCARGADO_PASSWORD"),
 }
 MANAGERS = {"SITE_MANAGER", "QUALITY_LEAD"}
+ALL_ROLES = MANAGERS | {"INSPECTOR", "ADMIN"}
 MANAGER_ROUTES = {
     "/api/v1/manager/inbox",
     "/api/v1/manager/dashboard",
@@ -81,7 +84,7 @@ def demo_accounts() -> dict[str, dict[str, str]]:
         email = os.getenv(email_var, default_email).strip()
         password = os.getenv(password_var, "")
         # Nunca se usa este atajo con un correo que no sea del dominio ficticio de la demo.
-        if password and email.endswith(DEMO_DOMAIN):
+        if password and email.casefold().endswith(DEMO_DOMAIN):
             ready[key] = {"label": label, "email": email, "password": password}
     return ready
 
@@ -112,29 +115,68 @@ class GuestTokens:
         return None
 
 
-def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = False) -> None:
+IdentityResolver = Callable[[HTTPConnection], Awaitable[dict[str, Any]]]
+
+
+class DemoIsolationMiddleware:
+    """Route authenticated demo requests to their own application and persistence."""
+
+    def __init__(self, app, demo_app: FastAPI, identify: IdentityResolver):
+        self.app = app
+        self.demo_app = demo_app
+        self.identify = identify
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if (scope["type"] == "http" and path.startswith("/api/")
+                and not path.startswith("/api/v1/auth/") and path != "/api/v1/health"):
+            try:
+                account = await self.identify(HTTPConnection(scope))
+            except HTTPException as exc:
+                await JSONResponse({"detail": exc.detail}, status_code=exc.status_code)(scope, receive, send)
+                return
+            scope.setdefault("state", {})["account"] = account
+            if account.get("demo"):
+                await self.demo_app(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = False,
+                   *, parent_identify: IdentityResolver | None = None) -> IdentityResolver:
     demo = demo and not development
     guests = GuestTokens(os.getenv("AGUILA_DEMO_SECRET", ""))
 
-    async def identify(req: Request) -> dict[str, Any]:
+    async def identify(req: HTTPConnection) -> dict[str, Any]:
+        cached = getattr(req.state, "account", None)
+        if cached is not None:
+            return cached
+        if parent_identify is not None:
+            return await parent_identify(req)
         if development:
             return {"development": True, "site_id": site_id}
         token = req.cookies.get(COOKIE)
         if not token and demo:
             actor = guests.read(req.cookies.get(DEMO_COOKIE, ""))
             if actor:
-                # Invitado: solo inspector, solo la obra configurada, sin cuenta en Supabase.
-                return {"actor_id": actor, "role": "INSPECTOR", "site_id": site_id, "demo": True}
+                return {"actor_id": actor, "role": "INSPECTOR", "site_id": DEMO_SITE_ID, "demo": True}
         if not token:
             raise HTTPException(401, "Inicia sesión.")
         user = await provider("user", token)
         meta = user.get("app_metadata") or {}
         role = meta.get("aguila_role")
-        if not user.get("id") or role not in MANAGERS | {"INSPECTOR"} or meta.get("site_id") != site_id:
+        if not user.get("id") or role not in ALL_ROLES:
             raise HTTPException(403, "Acceso no autorizado para esta obra.")
-        account = {"actor_id": user["id"], "role": role, "site_id": site_id}
-        if demo and str(user.get("email", "")).endswith(DEMO_DOMAIN):
-            account["demo"] = True
+        if str(user.get("email", "")).casefold().endswith(DEMO_DOMAIN):
+            # Los perfiles demo existentes pueden conservar el site_id legado en Supabase.
+            if not demo or role == "ADMIN" or meta.get("site_id") not in {site_id, DEMO_SITE_ID}:
+                raise HTTPException(403, "Acceso demo no autorizado.")
+            return {"actor_id": user["id"], "role": role, "site_id": DEMO_SITE_ID, "demo": True}
+        if meta.get("site_id") != site_id or site_id == DEMO_SITE_ID:
+            raise HTTPException(403, "Acceso no autorizado para esta obra.")
+        account: dict[str, Any] = {"actor_id": user["id"], "role": role, "site_id": site_id}
+        if role == "ADMIN":
+            account["can_switch_role"] = True
         return account
 
     @app.get("/api/v1/auth/me")
@@ -170,7 +212,7 @@ def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = F
             response.headers["Cache-Control"] = "no-store"
             accounts = [{"account": key, "label": item["label"], "email": item["email"]}
                         for key, item in demo_accounts().items()]
-            return {"enabled": True, "site_id": site_id, "accounts": accounts, "guest": True}
+            return {"enabled": True, "site_id": DEMO_SITE_ID, "accounts": accounts, "guest": True}
 
         @app.post("/api/v1/auth/demo-login")
         async def demo_login(payload: DemoAccount, response: Response):
@@ -199,8 +241,10 @@ def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = F
             return
         account = await identify(request)
         request.state.account = account
-        if request.path_params.get("site_id", site_id) != site_id:
+        if account["site_id"] != site_id or request.path_params.get("site_id", site_id) != site_id:
             raise HTTPException(403, "Obra no autorizada.")
+        if account["role"] == "ADMIN":
+            return
         manager_only = path in MANAGER_ROUTES or request.method in {"PUT", "DELETE"}
         if manager_only and account["role"] not in MANAGERS:
             raise HTTPException(403, "Requiere encargado.")
@@ -208,3 +252,4 @@ def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = F
             raise HTTPException(403, "Requiere inspector.")
 
     app.router.dependencies.append(Depends(authorize))
+    return identify

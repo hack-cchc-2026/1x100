@@ -177,7 +177,7 @@ def test_report_rejects_fabricated_ids(tmp_path, monkeypatch):
     assert "inventado" not in json.dumps(body)
 
 
-def test_foundry_async_telegram_and_partial_delivery(tmp_path, monkeypatch):
+def test_foundry_async_telegram_and_card_failure(tmp_path, monkeypatch):
     from aguila.backend.notifier import TelegramHttpChannel
     from aguila.backend.report_renderer import RenderedReportBundle
 
@@ -208,23 +208,22 @@ def test_foundry_async_telegram_and_partial_delivery(tmp_path, monkeypatch):
     assert emitted.json()["delivery_status"] == "PENDING_DISPATCH"
     report_id = emitted.json()["report_id"]
     assert app.state.storage.get_report(report_id).delivery_status == "ALERT_SENT"
-    assert calls[:3] == ["sendPhoto", "sendMessage", "sendDocument"]
+    assert calls == ["sendPhoto"]
     count = len(calls)
     assert client.post("/api/v1/sessions/ses_async/reports", json={"op_id": "report"}).status_code == 200
     assert len(calls) == count
 
-    def partial(request):
-        if request.url.path.endswith("/sendDocument"):
-            return httpx.Response(500, json={"ok": False, "description": "Test failure"})
-        return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+    def failed_card(request):
+        assert request.url.path.endswith("/sendPhoto")
+        return httpx.Response(500, json={"ok": False, "description": "Test failure"})
 
     failing = TelegramHttpChannel(
         bot_token="TEST_TOKEN", chat_id="123", dry_run=False, offline_mode=False,
-        http_transport=httpx.MockTransport(partial),
+        http_transport=httpx.MockTransport(failed_card),
     )
     result = failing.send_report(RenderedReportBundle(
         report_id=report_id, card_png=b"png", short_caption_html="Test",
         summary_html="Test", html_filename="test.html", html_bytes=b"html", photo_attachments=[],
     ))
     assert result.outcome == "FAILED"
-    assert result.sent_parts == ("card_png", "summary_text")
+    assert result.sent_parts == ()

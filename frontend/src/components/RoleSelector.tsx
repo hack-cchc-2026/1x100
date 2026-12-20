@@ -3,6 +3,7 @@ import {
   HardHat,
   RefreshCw,
 } from "lucide-react";
+import { buildHeaderMeta } from "../lib/accessUi";
 
 export type AppRole = "inspector" | "manager";
 
@@ -119,21 +120,30 @@ interface AppHeaderProps {
   role: AppRole;
   online: boolean;
   pendingOpsCount: number;
+  demoMode?: boolean;
+  canSwitchRole?: boolean;
+  development?: boolean;
   onChangeRole: () => void;
+  onLogout?: () => void;
   onSyncQueue: () => void;
 }
 
 /**
- * Cabecera compacta y fija con rol activo, botón para cambiar de rol y estado de red.
+ * Cabecera compacta y fija con rol activo, indicador de modo, salida y estado de red.
  */
 export function AppHeader({
   role,
   online,
   pendingOpsCount,
+  demoMode = false,
+  canSwitchRole = false,
+  development = false,
   onChangeRole,
+  onLogout,
   onSyncQueue,
 }: AppHeaderProps) {
   const isInspector = role === "inspector";
+  const headerMeta = buildHeaderMeta({ demoMode, canSwitchRole, development });
 
   return (
     <header className="app-header">
@@ -149,6 +159,17 @@ export function AppHeader({
           <span className="header-role-tag">
             {isInspector ? "INSPECTOR" : "ENCARGADO"}
           </span>
+          {headerMeta.modeBadge && (
+            <span
+              className={
+                headerMeta.modeBadge === "Modo Demo"
+                  ? "header-demo-badge"
+                  : "header-admin-badge"
+              }
+            >
+              {headerMeta.modeBadge}
+            </span>
+          )}
         </div>
 
         <div className="header-right">
@@ -171,13 +192,23 @@ export function AppHeader({
             <span className="status-dot" aria-hidden="true" />
             {online ? "EN LÍNEA" : "OFFLINE"}
           </span>
+          {headerMeta.showRoleSwitch && !development && (
+            <button
+              type="button"
+              className="btn-switch-role"
+              onClick={onChangeRole}
+              aria-label="Cambiar entre Inspector y Encargado"
+            >
+              Cambiar rol
+            </button>
+          )}
           <button
             type="button"
             className="btn-switch-role"
-            onClick={onChangeRole}
-            aria-label="Salir de la vista actual"
+            onClick={development ? onChangeRole : (onLogout ?? onChangeRole)}
+            aria-label={headerMeta.exitLabel}
           >
-            Salir
+            {headerMeta.exitLabel}
           </button>
         </div>
       </div>

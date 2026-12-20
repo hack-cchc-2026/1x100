@@ -35,7 +35,7 @@ Roles en obra:
 | :--- | :--- | :--- |
 | **Motor de inspección (`aguila/domain/`)** | Máquina de estados R3 (`A = C + O + P`), entrecruce normativo por control (`normative_checks.py`), agente de soluciones con SLA/calendario (`remediation.py`), FFT acústico de 5 s (`tap_summary`), validación visual y calidad de foto (`visual_policy.py`), bóveda `SHA-256` y catálogo local de **114 criterios** (`111` borradores SQL `OGUC`/`RIC`/`RIDAA`/`DS 50` incl. `RIC-L01..L27` + `3` CDT 3ª ed. 2018). | Python 3.12, FastAPI, Pydantic, NumPy, Pillow, SQLite WAL / PostgreSQL (`psycopg`). |
 | **Agentes de IA** | `Conversacional`, `Visual`, `Reparacion` y `Reportador`, integración REST en `aguila/backend/foundry.py`. Guardrails, evidencia, métricas y decisiones validadas por FastAPI, fallback determinista offline. | Azure Foundry (`gpt-5-mini`, agentes v3). Voz mediante Azure STT opcional o Web Speech API. [Configuración](docs/INFERENCIA_AZURE.md). |
-| **PWA móvil offline (`frontend/`)** | Landing `/` y Field Instrument `/app` con sistema visual propio (`docs/BRAND.md`, CSS nativo con tokens en `theme.css`), lector local de planos (`planRooms.ts`), comparador acústico offline (`tapSpectrum.ts`), chequeo de nitidez + blur direccional a `640 px` (`photoCheck.ts`), cola IndexedDB idempotente (`op_id`), `sw.js` (`aguila-shell-v25`) y banner instalable Android/iOS. | React, Vite, TypeScript, `pdfjs-dist`, `lucide-react`. |
+| **PWA móvil offline (`frontend/`)** | Landing `/` y Field Instrument `/app` con sistema visual propio (`docs/BRAND.md`, CSS nativo con tokens en `theme.css`), lector local de planos (`planRooms.ts`), comparador acústico offline (`tapSpectrum.ts`), chequeo de nitidez + blur direccional a `640 px` (`photoCheck.ts`), cola IndexedDB idempotente (`op_id`), `sw.js` (`aguila-shell-<hash>`) y banner instalable Android/iOS. | React, Vite, TypeScript, `pdfjs-dist`, `lucide-react`. |
 | **Infraestructura y datos** | `Dockerfile` multi-stage, despliegue en OCI ARM64 detrás de Caddy HTTPS, datos **100% sintéticos** (Ley 19.628), 16 fotos de muestra de fallas con atribución (`data/demo/fotos-muestra-fallas/`) y kit documental Los Boldos (`docs/pitch/aguila/`). | Docker, Caddy, Cloudflare DNS, Supabase Auth (opcional en producción). |
 
 *(Declaración de transparencia: durante la hackathon se utilizaron asistentes de programación con IA y modelos open-source — Gemma 4 E2B y Whisper — declarados en la plataforma oficial. Todo dato de obra, unidades y subcontratistas en demo es sintético).*
@@ -53,7 +53,7 @@ Roles en obra:
 - **Funciona hoy (verificado en pruebas):**
   - Backend `pytest`: **105 passed, 3 skipped** en modo SQLite local *(los 3 skipped corresponden a pruebas de integración PostgreSQL que corren al habilitar `AGUILA_TEST_POSTGRES_URL`)*.
   - Frontend Node 24 (`node --experimental-strip-types --test`): **33 pass, 0 fail** + `tsc --noEmit` + `npm run build`.
-  - PWA offline-first en `https://aguila.feliperiquel.me` (`aguila-shell-v25`, `Cache-Control: no-cache, no-store, must-revalidate` en `/sw.js` y `/index.html`), 114 criterios locales, 9 controles en `DEPTO-302`, hasta 4 fotos por control y por consulta visual, prueba acústica de 5 s (3 a 5 golpes + telemetría DSP, con decisión del inspector en el informe), entrecruce normativo, agente de remediación y traza de razonamiento en vivo.
+  - PWA offline-first en `https://aguila.feliperiquel.me` (`aguila-shell-<hash>`, `Cache-Control: no-cache, no-store, must-revalidate` en `/sw.js` y `/index.html`), 114 criterios locales, 9 controles en `DEPTO-302`, hasta 4 fotos por control y por consulta visual, prueba acústica de 5 s (3 a 5 golpes + telemetría DSP, con decisión del inspector en el informe), entrecruce normativo, agente de remediación y traza de razonamiento en vivo.
 - **Pendiente para piloto productivo (post-hackathon):**
   - Migrar bóveda de fotos y audios desde disco local a bucket persistente (`GCS` / `Supabase Storage`) con respaldo y restauración probados.
   - Completar paridad de tablas de entrecruce normativo y remediación en `postgres.py` y activar pruebas reales de acceso con Supabase Auth en obra.
@@ -103,3 +103,11 @@ npm run build
 - **Agente de soluciones y validación visual:** [`docs/AGENTE_SOLUCIONES.md`](docs/AGENTE_SOLUCIONES.md) · [`docs/AGENTE_VISUAL_VALIDACION.md`](docs/AGENTE_VISUAL_VALIDACION.md)
 - **Problema y evidencia verificada:** [`docs/PROBLEMA_PITCH.md`](docs/PROBLEMA_PITCH.md) · [`docs/FUNDAMENTACION_PROBLEMA.md`](docs/FUNDAMENTACION_PROBLEMA.md)
 - **Traspaso técnico del equipo:** [`docs/HANDOFF.md`](docs/HANDOFF.md)
+
+## Reiniciar la demo en dispositivos ya usados
+
+Vite genera la versión de la caché de la PWA a partir del contenido compilado, incluidos los planos y las guías. Una compilación nueva conserva las sesiones y la cola offline.
+
+Para separar una demo de la anterior, sincroniza primero el trabajo pendiente y cierra las pestañas o la PWA en los equipos de prueba. Configura en el servidor un identificador nuevo, por ejemplo `AGUILA_DEMO_DATA_VERSION=boldos-02` (1 a 64 letras ASCII, números, guiones o guiones bajos). Recrea la API con el entorno actualizado. Abre la app con conexión una vez por dispositivo para recibir la versión desde `/api/v1/auth/me`.
+
+Solo afecta al modo desarrollo y a las identidades de demostración. Cambia el espacio local de sesiones, cola, rol y referencias acústicas. La base del servidor se gestiona por separado. Sin versión se usa el almacenamiento original. Volver a un identificador anterior permite reencontrar sus datos locales si el navegador los conserva. Las pestañas ya abiertas y los equipos sin conexión mantienen la versión anterior hasta volver a abrir con red.

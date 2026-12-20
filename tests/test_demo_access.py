@@ -102,3 +102,14 @@ def test_demo_account_only_with_fictitious_domain(monkeypatch):
     monkeypatch.setenv("AGUILA_DEMO_INSPECTOR_PASSWORD", "x")
     monkeypatch.setenv("AGUILA_DEMO_INSPECTOR_EMAIL", "alguien@empresa.cl")
     assert "inspector" not in access.demo_accounts()
+
+
+def test_demo_data_version_is_explicit_and_not_cached(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGUILA_DEMO_DATA_VERSION", "boldos-02")
+    with client_for(tmp_path, development=True) as client:
+        result = client.get("/api/v1/auth/me")
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json()["demo_data_version"] == "boldos-02"
+        for invalid in ("", "a:b", "x" * 65):
+            monkeypatch.setenv("AGUILA_DEMO_DATA_VERSION", invalid)
+            assert "demo_data_version" not in client.get("/api/v1/auth/me").json()

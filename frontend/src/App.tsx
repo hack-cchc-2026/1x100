@@ -40,14 +40,14 @@ import type {
 } from "./types";
 
 import type { Identity } from "./AccessGate";
-const ROLE_STORAGE_KEY = "aguila_role_v1";
+import { demoStorageKey } from "./lib/demoStorage";
 // Ruta de la demo: los 4 recintos del DEPTO-302 vienen marcados; el inspector solo quita lo que no corresponde.
 const DEMO_ROOMS = ["BANO_PRINCIPAL", "COCINA", "TABLERO_ELECTRICO", "DORMITORIO_ESTAR"];
 const MAX_PHOTOS_PER_CONTROL = 4;
 
-function readSavedRole(): AppRole | null {
+function readSavedRole(roleKey: string): AppRole | null {
   try {
-    const val = window.localStorage.getItem(ROLE_STORAGE_KEY);
+    const val = window.localStorage.getItem(roleKey);
     return val === "inspector" || val === "manager" ? val : null;
   } catch {
     return null;
@@ -69,10 +69,12 @@ export default function App({
   onGoLanding?: () => void;
 }) {
   const DEFAULT_SITE_ID = identity.site_id;
+  const roleKey = demoStorageKey(identity, "aguila_role_v1");
   const [role, setRole] = useState<AppRole | null>(() => identity.development
-    ? readSavedRole()
+    ? readSavedRole(roleKey)
     : identity.role === "INSPECTOR" ? "inspector" : "manager");
-  selectOfflineStore(identity.development ? "" : [identity.site_id,identity.actor_id,role].join(":"));
+  selectOfflineStore(demoStorageKey(identity,
+    identity.development ? "" : [identity.site_id, identity.actor_id, role].join(":")));
   const [online, setOnline] = useState<boolean>(navigator.onLine);
   const [protocols, setProtocols] = useState<ProtocolsPayload | null>(null);
   const [assignment, setAssignment] = useState<SiteAssignment | null>(null);
@@ -143,7 +145,7 @@ export default function App({
     setRole(nextRole);
     setBanner(null);
     try {
-      window.localStorage.setItem(ROLE_STORAGE_KEY, nextRole);
+      window.localStorage.setItem(roleKey, nextRole);
     } catch {
       // Silencioso si storage no está disponible.
     }
@@ -159,7 +161,7 @@ export default function App({
     setRole(null);
     setBanner(null);
     try {
-      window.localStorage.removeItem(ROLE_STORAGE_KEY);
+      window.localStorage.removeItem(roleKey);
     } catch {
       // Silencioso si storage no está disponible.
     }
@@ -792,7 +794,8 @@ export default function App({
   }
 
   type Calibration = {key: string; id: string; profile: number[]; rate: number};
-  const referenceKey = JSON.stringify(["tap-v1", identity.site_id, inspectorId, activeCtrl?.instance_id]);
+  const referenceKey = demoStorageKey(identity,
+    JSON.stringify(["tap-v1", identity.site_id, inspectorId, activeCtrl?.instance_id]));
   const [reference, setReference] = useState<Calibration | null>(null);
   const currentKey = useRef(referenceKey);
   useEffect(() => {

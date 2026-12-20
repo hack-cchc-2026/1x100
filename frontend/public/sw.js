@@ -1,4 +1,4 @@
-const CACHE_NAME = "aguila-shell-v25";
+const CACHE_NAME = "aguila-shell-dev";
 const SHELL_URLS = [
   "/",
   "/app",
@@ -40,7 +40,8 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE_NAME)
       .then(async (cache) => {
-        await cache.addAll(SHELL_URLS);
+        await cache.addAll(SHELL_URLS.map(path =>
+          new Request(new URL(path, self.location.origin), {cache: "reload"})));
         // El primer documento aún no está controlado por este worker.
         const page = await cache.match("/index.html");
         const html = await page.text();
@@ -87,7 +88,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, {cache: "no-store"});
         if (response.ok && response.type === "basic" && !response.redirected &&
             /^text\/html(?:;|$)/i.test(response.headers.get("content-type") || "")) {
           try { await cache.put("/index.html", response.clone()); } catch { /* Storage unavailable. */ }

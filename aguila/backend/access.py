@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -139,7 +140,11 @@ def install_access(app: FastAPI, development: bool, site_id: str, demo: bool = F
     @app.get("/api/v1/auth/me")
     async def me(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return await identify(request)
+        identity = await identify(request)
+        version = os.getenv("AGUILA_DEMO_DATA_VERSION", "").strip()
+        if (development or identity.get("demo")) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", version):
+            return {**identity, "demo_data_version": version}
+        return identity
 
     @app.post("/api/v1/auth/login")
     async def login(payload: Credentials, response: Response):

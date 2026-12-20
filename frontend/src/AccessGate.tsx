@@ -8,6 +8,7 @@ export type Identity = {
   site_id: string;
   // Solo con AGUILA_DEMO_LOGIN=true en el servidor: cuenta demo o invitado.
   demo?: boolean;
+  demo_data_version?: string;
 };
 
 type DemoOptions = {

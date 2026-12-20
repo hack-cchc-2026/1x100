@@ -67,12 +67,12 @@ function serviceWorkerHarness(missingPath) {
   let offline = false;
   let installed = false;
   const cache = {
-    addAll: async paths => { for (const path of paths) cached.set(path, new Response("shell")); },
+    addAll: async paths => { for (const path of paths) cached.set(typeof path === "string" ? path : new URL(path.url).pathname, new Response("shell")); },
     match: async path => cached.get(path)?.clone(),
     put: async (path, response) => { cached.set(path, response); },
   };
   runInNewContext(readFileSync(new URL("./public/sw.js", import.meta.url), "utf8"), {
-    URL, Response,
+    URL, Response, Request,
     self: {location:{origin}, addEventListener(name, handler){handlers[name] = handler;}, skipWaiting(){installed = true;}},
     caches: {open: async () => cache},
     fetch: async path => {

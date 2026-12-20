@@ -13,6 +13,7 @@ export interface PhotoQualityMetrics {
 }
 
 export interface ClientPhotoCheck {
+  manualReview?: boolean;
   reviewPending?: boolean;
   reviewMessage?: string;
   visibleElements?: import("./bedroomVisualGuide").VisibleElement[];

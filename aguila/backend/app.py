@@ -816,8 +816,6 @@ def create_app(
         return _build_session_snapshot(session_id, request)
 
     async def check_relevance_for_step(raw: bytes, step: Any, room_code: str, scope: tuple[str, str, str], proto: Any) -> dict[str, Any]:
-        if not visual_service.enabled:
-            return build_alignment_payload(step=step, verdict="OFF")
         if len(raw) > max_snapshot:
             return build_alignment_payload(
                 step=step, verdict="QUALITY", quality_issues=["archivo excede el tamaño máximo permitido"]
@@ -837,6 +835,8 @@ def create_app(
             return build_alignment_payload(
                 step=step, verdict="QUALITY", quality_issues=pq.issues or ["foto borrosa, oscura o sobreexpuesta"]
             )
+        if not visual_service.enabled:
+            return build_alignment_payload(step=step, verdict="OFF")
         review = await visual_service.audit_photo(raw, step, room_code, scope)
         if (
             review.get("verdict") == "UNCERTAIN"
@@ -845,7 +845,7 @@ def create_app(
         ):
             review["message"] = (
                 "El elemento se identificó, pero la segunda lectura no se completó. "
-                "La foto se conserva para revisión."
+                + review["message"]
             )
         return review
 

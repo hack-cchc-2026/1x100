@@ -12,6 +12,7 @@ import re
 import time
 import unicodedata
 from collections import OrderedDict
+from contextlib import nullcontext
 from typing import Any, Literal
 
 import httpx
@@ -64,6 +65,7 @@ def clean_image(photo: bytes, max_dim: int = 1280) -> str:
 
 
 class PhotoRelevance(BaseModel):
+    detected_subject: str | None = Field(default=None, max_length=200)
     model_config = ConfigDict(extra="forbid")
     verdict: Literal["MATCH", "WRONG_OBJECT", "UNCERTAIN"]
 
@@ -324,15 +326,15 @@ def build_alignment_payload(
 
     if verdict == "OFF":
         return {
-            "aligned": True,
+            "aligned": False,
             "confidence": 0.0,
-            "detected_subject": expected,
+            "detected_subject": "",
             "rejection_reason": None,
             "retry_guidance": retry_guidance,
             "expected_subject": expected,
             "guide_id": guide_id,
             "verdict": "OFF",
-            "visual_validation_status": "aligned",
+            "visual_validation_status": "pending_visual_verification",
             "message": "Modo manual, sin auditoría visual.",
         }
 
@@ -371,7 +373,7 @@ class VisualEvidenceService:
         self.token = os.getenv("AGUILA_INFERENCE_TOKEN", "").strip()
         self.model = os.getenv("AGUILA_VLM_MODEL", "").strip()
         # No activar ni elegir un proveedor/modelo implícitamente.
-        self.enabled = os.getenv("VLM_DRY_RUN", "true").lower() == "false"
+        self.enabled = os.getenv("VLM_DRY_RUN", "true").strip().lower() == "false"
         if foundry is not None or not legacy_enabled():
             self.url = ""
             self.token = ""
@@ -394,7 +396,8 @@ class VisualEvidenceService:
         if not self.enabled:
             return build_alignment_payload(step=step, verdict="OFF")
         if not self.remote_configured:
-            return build_alignment_payload(step=step, verdict="UNAVAILABLE")
+            return {**build_alignment_payload(step=step, verdict="UNAVAILABLE"),
+                    "message": "Visión sin configurar. Revisar el proveedor y sus credenciales en el servidor."}
         spec = VISUAL_CONTROL_MATRIX.get(step.step_code)
         target = spec.expected_subject if spec else step.title
         key = (scope, self.model, room, step.step_code, target, hashlib.sha256(photo).digest())
@@ -409,7 +412,7 @@ class VisualEvidenceService:
         }
         try:
             image = clean_image(photo)
-            async with httpx.AsyncClient(timeout=20.0) as client:
+            async with (nullcontext() if self.foundry is not None else httpx.AsyncClient(timeout=20.0)) as client:
                 async def read(prompt: str, schema: type[BaseModel], content: str):
                     payload = {
                         "model": self.model,
@@ -421,14 +424,14 @@ class VisualEvidenceService:
                         ],
                     }
                     if self.foundry is not None:
-                        raw = await self.foundry.complete("visual", payload, timeout=9, max_output_tokens=300)
+                        raw = await self.foundry.complete("visual", payload, timeout=15, max_output_tokens=300)
                     else:
                         response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
                         response.raise_for_status()
                         raw = response.json()["message"]["content"]
-                    return schema.model_validate_json(raw), raw
+                    return schema.model_validate_json(raw)
 
-                first, first_raw = await read(
+                first = await read(
                     RELEVANCE_PROMPT,
                     PhotoRelevance,
                     json.dumps(
@@ -439,16 +442,7 @@ class VisualEvidenceService:
                         ensure_ascii=False,
                     ),
                 )
-                extra_subj = None
-                try:
-                    raw_obj = json.loads(first_raw) if isinstance(first_raw, str) else {}
-                    if isinstance(raw_obj, dict) and isinstance(raw_obj.get("detected_subject"), str):
-                        extra_subj = raw_obj["detected_subject"].strip()
-                except ValueError:
-                    pass
-
-                if isinstance(extra_subj, str):
-                    extra_subj = extra_subj.strip()
+                extra_subj = first.detected_subject
                 result["initial_verdict"] = first.verdict
 
                 if first.verdict == "WRONG_OBJECT":
@@ -459,7 +453,7 @@ class VisualEvidenceService:
                     return result
 
                 # Segunda lectura independiente sin revelar el objetivo buscado.
-                detail, _ = await read(DETAIL_PROMPT, DetailReview, "¿Qué elementos se ven en la foto?")
+                detail = await read(DETAIL_PROMPT, DetailReview, "¿Qué elementos se ven en la foto?")
                 visible_text = detail.visible.strip()
                 safety = restricted_remote_reply(visible_text)
                 if safety or _PROMPT_INJECTION_RE.search(_norm_ascii(visible_text)):
@@ -502,7 +496,19 @@ class VisualEvidenceService:
                 }
                 if supported and step.step_code == "PUERTAS_VENTANAS_Y_PINTURA":
                     result["visible_elements"] = bedroom_visible_elements(visible_text)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, OSError, Image.DecompressionBombError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, OSError, ImportError, Image.DecompressionBombError) as exc:
+            cause = exc.__cause__ or exc
+            if isinstance(cause, ImportError):
+                message = "Falta una dependencia de conexión en el servidor. Revisar la configuración del proxy."
+            elif isinstance(cause, (TimeoutError, httpx.TimeoutException)):
+                message = "El modelo visual tardó demasiado. Reintenta la verificación."
+            elif isinstance(cause, httpx.HTTPStatusError):
+                message = f"El servicio visual respondió HTTP {cause.response.status_code}. Revisar el servidor."
+            elif isinstance(cause, httpx.RequestError):
+                message = "Sin conexión al servicio visual. Reintenta cuando vuelva la conexión."
+            else:
+                message = "No se pudo validar la respuesta del agente visual. Revisar el servicio."
+            result["message"] = message
             if result.get("initial_verdict"):
                 uncertain_payload = build_alignment_payload(
                     step=step, verdict="UNCERTAIN", detected_subject=None, confidence=0.35
@@ -510,6 +516,7 @@ class VisualEvidenceService:
                 result = {
                     **uncertain_payload,
                     "initial_verdict": result.get("initial_verdict"),
+                    "message": message,
                     "second_read": False,
                     "cache_hit": False,
                 }

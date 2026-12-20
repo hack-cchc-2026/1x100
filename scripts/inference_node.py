@@ -3,30 +3,40 @@
 from __future__ import annotations
 
 import os
+import hmac
 import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+from typing import Annotated
+from aguila.backend.security import SecurityMiddleware, MAX_AUDIO_BYTES, read_upload
 
 OLLAMA_URL = os.getenv("AGUILA_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 NODE_TOKEN = os.getenv("AGUILA_INFERENCE_TOKEN", "").strip()
+NODE_TOKEN_REQUIRED = os.getenv("AGUILA_ENV", "development") != "development"
 WHISPER_MODEL_NAME = os.getenv("AGUILA_WHISPER_MODEL", "small")
 WHISPER_DEVICE = os.getenv("AGUILA_WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE = os.getenv("AGUILA_WHISPER_COMPUTE", "int8")
 
-app = FastAPI(title="Águila Inference Node (GTX 1660)", version="1.0.0")
+app = FastAPI(title="Águila Inference Node (GTX 1660)", version="1.0.0",
+              docs_url=None if NODE_TOKEN_REQUIRED else "/docs",
+              redoc_url=None if NODE_TOKEN_REQUIRED else "/redoc",
+              openapi_url=None if NODE_TOKEN_REQUIRED else "/openapi.json")
+app.add_middleware(SecurityMiddleware)
 _whisper_model: Any = None
 _whisper_active_device: str = WHISPER_DEVICE
 
 
 def _check_auth(authorization: str | None) -> None:
     if not NODE_TOKEN:
+        if NODE_TOKEN_REQUIRED:
+            raise HTTPException(503, "Autenticación del nodo no configurada.")
         return
     expected = f"Bearer {NODE_TOKEN}"
-    if authorization != expected:
+    if not authorization or not hmac.compare_digest(authorization.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Token inválido.")
 
 
@@ -74,12 +84,12 @@ def _decode_audio_16k(path: Path) -> Any:
 
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
-    content: str
-    images: list[str] | None = Field(default=None, max_length=1)
+    content: str = Field(max_length=24000)
+    images: list[Annotated[str, StringConstraints(max_length=1_200_000)]] | None = Field(default=None, max_length=4)
 
 class ChatRequest(BaseModel):
     model: str = "gemma4:e2b"
-    messages: list[ChatMessage]
+    messages: list[ChatMessage] = Field(min_length=1, max_length=12)
     format: dict[str, Any] | str | None = None
     think: bool | None = None
 
@@ -120,7 +130,7 @@ async def transcribe(
     authorization: str | None = Header(default=None),
 ) -> dict[str, str]:
     _check_auth(authorization)
-    raw = await audio.read()
+    raw = await read_upload(audio, MAX_AUDIO_BYTES)
     if not raw:
         raise HTTPException(status_code=400, detail="Audio vacío.")
 
@@ -187,4 +197,4 @@ async def chat(
             raise HTTPException(status_code=502, detail=f"Ollama HTTP {res.status_code}")
         return res.json()
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail=f"Ollama no disponible: {exc}") from exc
+        raise HTTPException(status_code=503, detail="Ollama no disponible.") from exc

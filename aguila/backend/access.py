@@ -30,10 +30,18 @@ DEMO_ACCOUNTS = {
 }
 MANAGERS = {"SITE_MANAGER", "QUALITY_LEAD"}
 MANAGER_ROUTES = {
-    "/api/v1/manager/inbox", "/api/v1/reports/reception",
+    "/api/v1/manager/inbox",
+    "/api/v1/manager/dashboard",
+    "/api/v1/reports/reception",
+    "/api/v1/reports/{report_id}/send-telegram",
+    "/api/v1/reports/{report_id}/proposals/{observation_id}/send-telegram",
+    "/api/v1/reports/{report_id}/export",
     "/api/v1/observations/{observation_id}/review",
     "/api/v1/observations/{observation_id}/close",
     "/api/v1/observations/{observation_id}/remediation/plan",
+    "/api/v1/observations/{observation_id}/remediation/options",
+    "/api/v1/observations/{observation_id}/normative-review",
+    "/api/v1/subcontractors/scorecard",
 }
 
 

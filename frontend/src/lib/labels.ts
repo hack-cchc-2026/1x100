@@ -35,7 +35,9 @@ const CONTROL_STATE_LABELS: Record<ControlState, string> = {
 
 const REVIEW_STATUS_LABELS: Record<string, string> = {
   PENDING_REVIEW: "Pendiente de revisión",
+  UNDER_REMEDIATION: "En reparación",
   CLOSURE_EVIDENCE_ATTACHED: "Cierre por validar",
+  CLOSED_BY_HUMAN: "Cerrado verificado",
   CLOSED_APPROVED: "Cerrado verificado",
   REOPENED: "Reabierto",
 };
@@ -47,10 +49,13 @@ const EVIDENCE_LABELS: Record<EvidenceKind, string> = {
 };
 
 const DELIVERY_STATUS_LABELS: Record<string, string> = {
-  LOCAL_ONLY: "Guardado en bandeja · Sin envío externo",
-  ALERT_SENT: "Aceptado por el proveedor",
+  LOCAL_ONLY: "En bandeja · Sin envío externo",
+  ALERT_SENT: "Enviado por Telegram",
   PENDING_DISPATCH: "En cola de envío",
   PENDING_RECIPIENT: "Falta encargado asignado",
+  DELIVERY_FAILED: "Error de envío (reintentable)",
+  DELIVERY_UNCERTAIN: "Envío incierto (verificar)",
+  EXPIRED_OFFLINE: "TTL expirado · En acta",
   DELIVERED: "Recibido en bandeja",
   SENT: "Enviado a bandeja",
   FAILED: "Error de envío (reintentable)",
@@ -68,6 +73,9 @@ const ACOUSTIC_LABELS: Record<string, string> = {
 };
 
 const CERTAINTY_LABELS: Record<string, string> = {
+  ALTA: "Alta",
+  MEDIA: "Media",
+  BAJA: "Baja",
   HIGH: "Alta",
   MEDIUM: "Media",
   LOW: "Baja",
@@ -75,10 +83,22 @@ const CERTAINTY_LABELS: Record<string, string> = {
 };
 
 const RECOMMENDATION_LABELS: Record<string, string> = {
+  RECONTRATAR: "Apto para recontratación",
+  CON_CONDICIONES: "Recontratar con condiciones",
+  NO_RECONTRATAR: "No recontratar",
+  MUESTRA_INSUFICIENTE: "Muestra insuficiente",
   REHIRE: "Apto para recontratación",
   CONDITIONAL: "Recontratar con seguimiento",
   REVIEW: "Revisar antecedentes",
   INSUFFICIENT_DATA: "Sin base suficiente",
+};
+
+const SPECIALTY_LABELS: Record<string, string> = {
+  REVESTIMIENTOS: "Revestimientos",
+  GASFITERIA_SELLOS: "Gasfitería y sellos",
+  ELECTRICIDAD: "Electricidad",
+  MUEBLES_TERMINACIONES: "Muebles y terminaciones",
+  TERMINACIONES_GENERALES: "Terminaciones generales",
 };
 
 function titleCaseCode(code: string): string {
@@ -294,4 +314,43 @@ export function formatShortDate(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+export function formatSpecialtyName(code: string): string {
+  return SPECIALTY_LABELS[code] ?? titleCaseCode(code);
+}
+
+export function formatClp(amount: number): string {
+  return new Intl.NumberFormat("es-CL", {
+    style: "currency",
+    currency: "CLP",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function formatSlaLabel(
+  slaState: string,
+  remainingHours: number | null
+): { text: string; tone: "danger" | "warn" | "ok" | "neutral" } {
+  if (slaState === "OVERDUE") {
+    const overdueH = remainingHours !== null ? Math.abs(remainingHours).toFixed(1) : "";
+    return {
+      text: overdueH ? `SLA vencido (-${overdueH} h)` : "SLA vencido",
+      tone: "danger",
+    };
+  }
+  if (slaState === "DUE_SOON") {
+    return {
+      text: remainingHours !== null ? `Vence en ${remainingHours.toFixed(1)} h` : "Por vencer",
+      tone: "warn",
+    };
+  }
+  if (slaState === "ON_TRACK") {
+    return {
+      text: remainingHours !== null ? `En plazo (${remainingHours.toFixed(1)} h)` : "En plazo",
+      tone: "ok",
+    };
+  }
+  if (slaState === "CLOSED") return { text: "Cerrado", tone: "ok" };
+  return { text: "Sin SLA", tone: "neutral" };
 }

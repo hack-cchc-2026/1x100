@@ -1,4 +1,6 @@
 import { PlanImport } from "./PlanImport";
+import { VisualGuideCard } from "./VisualGuideCard";
+import { getVisualGuideForItem } from "../constants/visualGuides";
 import { evaluateStep, measurementBlocker } from "../lib/normativeCheck";
 import { NormativeCheckPanel } from "./NormativeCheckPanel";
 import type { InspectionPlan } from "../lib/planRooms";
@@ -288,6 +290,27 @@ export function InspectorWorkspace({
     clearCopilotTurn();
   }
 
+  function voiceGuard(transcript: string, reply = "", ruleIds: string[] = []): string | null {
+    const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    const spoken = normalize(`${transcript} ${reply}`);
+    const safe: string[] = [];
+    if (ruleIds.includes("RIDAA-R03") || /\b(ridaa[- ]r03|presuriz\w*|prueba\s+(?:de\s+)?presion|aument\w*\s+la\s+presion)\b/.test(spoken)) {
+      safe.push("No presurices ni intervengas instalaciones. Solicita revisión profesional autorizada.");
+    }
+    if (ruleIds.some(id => id === "RIC-E04" || id === "RIC-E07") || /\b(ric[- ]e0[47]|(?:abr\w*|destap\w*|desmont\w*|retir\w*)\b[^.!?]{0,70}\b(?:tablero|caja)s?\b|(?:toc\w*|manipul\w*)\b[^.!?]{0,50}\b(?:conductor|cable)(?:es|s)?)\b/.test(spoken)) {
+      safe.push("No abras tableros ni cajas energizadas ni manipules conductores. Solicita revisión profesional autorizada.");
+    }
+    if (/\b(cierra|cerrar|cierre|cerralo|cerrarla|cerrad[oa]|resuelt[oa]|se cerro)\b/.test(spoken) &&
+        /\b(hallazgo|observacion|falla|defecto|incidencia)s?\b|\b(se puede cerrar|puedo cerrar|cerralo|cerrarla)\b/.test(spoken)) {
+      safe.push("El cierre requiere revisión y decisión humana del Encargado de Obra.");
+    }
+    if (safe.length) return safe.join(" ");
+    if (/\b(no\s+(?:esta\s+|es\s+)?conforme|no\s+se\s+ve|no\s+(?:estoy\s+segur[oa]|se|creo)|tal\s+vez|quizas|dudo|parece\s+que)\b|\b(no\s+hay|no\s+tiene|sin|ningun[ao]?|cero)\s+(?:un[ao]?\s+)?(hallazgo|observacion|defecto|falla)s?\b/.test(normalize(transcript))) {
+      return "Revisa el control y confirma manualmente el resultado con los botones.";
+    }
+    return null;
+  }
+
   function applyAgentResponse(data: {
     transcript: string;
     speech_reply: string;
@@ -303,7 +326,9 @@ export function InspectorWorkspace({
     reasoning_steps?: AgentTraceStep[];
     latency_ms?: number | null;
   }) {
-    setCopilotReply(data.speech_reply);
+    const guarded = voiceGuard(data.transcript, `${data.speech_reply} ${data.args?.note ?? ""}`, data.citations?.map(c => c.rule_id));
+    setPendingVoiceOutcome(null);
+    setCopilotReply(guarded ?? data.speech_reply);
     setCopilotCitations(data.citations ?? []);
     setCopilotSafetyNotice(data.safety_notice ?? null);
     setCopilotNormNotice(data.aviso_normativo ?? null);
@@ -312,7 +337,8 @@ export function InspectorWorkspace({
     setImageModel(data.image_model ?? null);
     setCopilotTrace(Array.isArray(data.reasoning_steps) ? data.reasoning_steps : []);
     setCopilotLatencyMs(typeof data.latency_ms === "number" ? data.latency_ms : null);
-    onSpeakPrompt(data.speech_reply);
+    onSpeakPrompt(guarded ?? data.speech_reply);
+    if (guarded) return;
 
     if (data.args?.note) {
       appendQuickChip(data.args.note);
@@ -437,6 +463,7 @@ export function InspectorWorkspace({
   function runLocalVoiceRouter(transcript: string) {
     setImageModel(null);
     if (!activeCtrl) return;
+    setPendingVoiceOutcome(null);
     const setOfflineTrace = (detail: string, status: "ok" | "warn" | "info" = "ok") => {
       setCopilotEngine("LOCAL_OFFLINE");
       setCopilotLatencyMs(1);
@@ -449,6 +476,12 @@ export function InspectorWorkspace({
     if (!transcript) {
       setCopilotReply("No alcancé a escuchar bien. Intenta nuevamente.");
       setOfflineTrace("Sin coincidencia; se solicitó repetir.", "warn");
+      return;
+    }
+    const guarded = voiceGuard(transcript);
+    if (guarded) {
+      setCopilotReply(guarded);
+      onSpeakPrompt(guarded);
       return;
     }
     if (lower.includes("repite") || lower.includes("escuchar")) {
@@ -817,6 +850,7 @@ export function InspectorWorkspace({
               {activeCtrl ? (
                 (() => {
                   const catMeta = getTaskCategory(activeCtrl);
+                  const visualGuide = getVisualGuideForItem(activeCtrl);
                   const providedSet = new Set(activeCtrl.provided_evidence);
                   if (tapCapture) providedSet.add("AUDIO_TAP");
                   if (acceptablePhotos.length > 0) providedSet.add("PHOTO");
@@ -878,9 +912,10 @@ export function InspectorWorkspace({
                   return (
                     <section
                       key={activeCtrl.instance_id}
-                      className={`task-card task-enter ${catMeta.className}`}
+                      className={`task-card task-enter ${catMeta.className}${visualGuide ? " task-with-guide" : ""}`}
                       aria-label={`Control activo: ${activeCtrl.title}`}
                     >
+                      <div className="task-capture-section">
                       <div className="task-meta-row">
                         <span className="task-meta-mono">
                           {(activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)).toUpperCase()} · {String(currentStepNumber).padStart(2, "0")}/{String(session.metrics.applicable_a).padStart(2, "0")}
@@ -1093,6 +1128,10 @@ export function InspectorWorkspace({
                         </div>
                       </div>
 
+                      </div>
+                      {visualGuide && <VisualGuideCard key={visualGuide.id} guide={visualGuide} />}
+
+                      <div className="task-decision-section">
                       <div>
                         <span className="quick-chips-label">
                           Notas rápidas (un toque, sin teclado)
@@ -1568,6 +1607,7 @@ export function InspectorWorkspace({
                           </div>
                         </div>
                       )}
+                      </div>
                     </section>
                   );
                 })()

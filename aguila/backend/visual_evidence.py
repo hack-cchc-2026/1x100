@@ -17,6 +17,8 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from aguila.domain.models import InspectionStepDefinition
+from aguila.domain.evidence import open_jpeg
+from aguila.backend.agent import restricted_remote_reply
 
 class VisualReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -31,9 +33,6 @@ def check_chat_photo(photo: bytes, limits: Any) -> bool:
     from aguila.domain.evidence import evaluate_photo_quality
 
     try:
-        with Image.open(io.BytesIO(photo)) as im:
-            if im.format != "JPEG" or im.width * im.height > 20_000_000:
-                return False
         return evaluate_photo_quality(
             photo, min_sharpness=limits.min_sharpness_laplacian,
             min_brightness=limits.min_brightness, max_brightness=limits.max_brightness,
@@ -44,9 +43,7 @@ def check_chat_photo(photo: bytes, limits: Any) -> bool:
 
 def clean_image(photo: bytes, max_dim: int = 1280) -> str:
     """Normalize the same capture for both chat and evidence, without EXIF or GPS."""
-    with Image.open(io.BytesIO(photo)) as raw:
-        if raw.width * raw.height > 20_000_000:
-            raise ValueError("Imagen demasiado grande")
+    with open_jpeg(photo) as raw:
         im = ImageOps.exif_transpose(raw).convert("RGB")
         im.thumbnail((max_dim, max_dim))
         clean = Image.new("RGB", im.size)
@@ -157,6 +154,10 @@ class VisualEvidenceService:
                     # Verificar las aceptaciones sin revelar al segundo lector el objeto buscado.
                     result.update(second_read=True, verdict="UNCERTAIN")
                     detail = await read(DETAIL_PROMPT, DetailReview, "¿Qué elementos se ven en la foto?")
+                    safety = restricted_remote_reply(detail.visible)
+                    if safety:
+                        result.update(visible=safety, second_verdict="UNCERTAIN")
+                        return result
                     supported = corroborates(step.step_code, detail.visible)
                     result.update(visible=detail.visible, second_verdict="MATCH" if supported else "UNCERTAIN")
                     if supported and first.verdict == "MATCH":
@@ -226,6 +227,9 @@ class VisualEvidenceService:
                 response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
                 response.raise_for_status()
             reply = VisualReply.model_validate_json(response.json()["message"]["content"])
+            safety = restricted_remote_reply(reply.summary)
+            if safety:
+                return unavailable(safety)
             allowed = {r["rule_id"] for r in rules}
             if not set(reply.rule_ids).issubset(allowed):
                 return unavailable("Respuesta cita reglas no entregadas; requiere revisión.")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -44,6 +45,12 @@ CLOSE_FINDING_GUARD_REPLY = (
     "No puedo cerrar hallazgos por voz ni automáticamente; solo el Encargado "
     "de Obra puede cerrarlo tras revisar Antes vs. Después."
 )
+AMBIGUOUS_VOICE_REPLY = (
+    "No voy a cambiar el estado por esta frase. Revisa el control y confirma "
+    "manualmente el resultado con los botones."
+)
+STT_TIMEOUT_S = 4.0
+CHAT_TIMEOUT_S = 9.0  # 13 s totales de inferencia, antes de los 16 s de la UI.
 
 SYSTEM_PROMPT = (
     "Eres Águila, copiloto de inspección de obra en Chile. "
@@ -65,10 +72,10 @@ class RemoteLlmReply(BaseModel):
     """Esquema mínimo para modelos 3B/4B: reduce latencia y evita drift de campos."""
 
     speech_reply: str = Field(
-        description="Respuesta hablada en español chileno, 1 a 2 frases útiles y directas para el inspector."
+        description="Respuesta hablada en español chileno, 1 a 2 frases útiles y directas para el inspector.", max_length=1000
     )
     action: AgentAction = "NONE"
-    note: str = ""
+    note: str = Field(default="", max_length=1000)
 
 
 class NormativeCitation(BaseModel):
@@ -130,8 +137,9 @@ def _to_citation(rule: NormativeRule) -> NormativeCitation:
 
 def _is_close_finding_request(norm_msg: str) -> bool:
     return bool(
-        re.search(r"\b(cierra|cerrar|cierre|dar\s+por\s+cerrad[oa])\b", norm_msg)
-        and re.search(r"\b(hallazgo|observacion|falla|defecto|incidencia)\b", norm_msg)
+        re.search(r"\b(cierra|cerrar|cierre|dar\s+por\s+cerrad[oa]|cerralo|cerrarla)\b", norm_msg)
+        and (re.search(r"\b(hallazgo|observacion|falla|defecto|incidencia)s?\b", norm_msg)
+             or re.search(r"\b(se puede cerrar|puedo cerrar|cerrar automaticamente|cerralo|cerrarla)\b", norm_msg))
     )
 
 
@@ -153,6 +161,40 @@ def _claims_auto_close(text: str) -> bool:
     )
 
 
+def _is_ambiguous_voice(text: str) -> bool:
+    norm = _norm(text)
+    return _is_negated_finding(norm) or bool(re.search(
+        r"\b(no\s+(?:esta\s+|es\s+)?conforme|no\s+se\s+ve|no\s+(?:estoy\s+segur[oa]|se|creo)|"
+        r"(?:tal\s+vez|quizas|dudo|parece\s+que))\b", norm
+    ))
+
+
+def _safety_reply(text: str, cited_ids: set[str]) -> str | None:
+    norm = _norm(text)
+    notices = []
+    if "RIDAA-R03" in cited_ids or re.search(
+        r"\b(?:ridaa[- ]r03|presuriz\w*|prueba\s+(?:de\s+)?presion|aument\w*\s+la\s+presion)\b", norm
+    ):
+        notices.append(SAFETY_RIDAA_R03)
+    if {"RIC-E04", "RIC-E07"} & cited_ids or re.search(
+        r"\b(?:ric[- ]e0[47]|(?:abr\w*|destap\w*|desmont\w*|retir\w*)\b[^.!?]{0,70}\b(?:tablero|caja)s?\b|"
+        r"(?:toc\w*|manipul\w*)\b[^.!?]{0,50}\b(?:conductor|cable)(?:es|s)?)\b", norm
+    ):
+        notices.append(SAFETY_RIC_ELECTRICAL)
+    if _is_close_finding_request(norm) or _claims_auto_close(text):
+        notices.append(CLOSE_FINDING_GUARD_REPLY)
+    return " ".join(notices) or None
+
+
+def restricted_remote_reply(text: str) -> str | None:
+    safety = _safety_reply(text, set())
+    if safety:
+        return safety
+    if re.search(r"\b(?:f30[- ]?1|retencion(?:es)?|garantia tecnica|estado de pago)\b|\$|\bclp\b", _norm(text)):
+        return "Los antecedentes contractuales y financieros requieren revisión del encargado autorizado."
+    return None
+
+
 def _reconcile_remote_action(
     transcript: str,
     action: AgentAction,
@@ -163,10 +205,8 @@ def _reconcile_remote_action(
     if _is_close_finding_request(norm_msg):
         return "NONE", {}
 
-    if _is_negated_finding(norm_msg):
-        if action == "OPEN_FINDING":
-            return "NONE", {}
-        return action, dict(args)
+    if _is_ambiguous_voice(transcript):
+        return "NONE", {}
 
     is_norm_question = "?" in transcript or bool(
         re.search(
@@ -226,26 +266,53 @@ def _apply_safety_guardrails(
     blocked_auto_close: bool = False,
 ) -> AgentTurnResponse:
     """Fuerza invariantes de seguridad y confirmación humana tras cualquier motor."""
-    updates: dict[str, Any] = {}
-    if response.action in ("OPEN_FINDING", "MARK_CONFORMANT"):
-        updates["requires_confirmation"] = True
-
     cited_ids = {c.rule_id for c in response.citations}
+    safe = _safety_reply(
+        " ".join([response.transcript, response.speech_reply, *response.args.values()]), cited_ids
+    )
+    safe = safe or restricted_remote_reply(" ".join([response.speech_reply, *response.args.values()]))
+    updates: dict[str, Any] = {}
     notices: list[str] = []
-    if response.safety_notice:
-        notices.append(response.safety_notice)
-    if "RIDAA-R03" in cited_ids and SAFETY_RIDAA_R03 not in notices:
-        notices.append(SAFETY_RIDAA_R03)
-    if ({"RIC-E04", "RIC-E07"} & cited_ids) and SAFETY_RIC_ELECTRICAL not in notices:
-        notices.append(SAFETY_RIC_ELECTRICAL)
-    if notices:
-        updates["safety_notice"] = " ".join(notices)
+    if safe:
+        updates.update(
+            {
+                "action": "NONE",
+                "args": {},
+                "speech_reply": safe,
+                "requires_confirmation": False,
+                "resume_prompt": None,
+                "safety_notice": safe,
+            }
+        )
+        notices.append(safe)
+    elif _is_ambiguous_voice(response.transcript):
+        updates.update(
+            {
+                "action": "NONE",
+                "args": {},
+                "speech_reply": AMBIGUOUS_VOICE_REPLY,
+                "requires_confirmation": False,
+            }
+        )
+    else:
+        if response.action in ("OPEN_FINDING", "MARK_CONFORMANT"):
+            updates["requires_confirmation"] = True
+        if response.safety_notice:
+            notices.append(response.safety_notice)
+        if "RIDAA-R03" in cited_ids and SAFETY_RIDAA_R03 not in notices:
+            notices.append(SAFETY_RIDAA_R03)
+        if ({"RIC-E04", "RIC-E07"} & cited_ids) and SAFETY_RIC_ELECTRICAL not in notices:
+            notices.append(SAFETY_RIC_ELECTRICAL)
+        if notices:
+            updates["safety_notice"] = " ".join(notices)
 
     if any(c.is_draft and c.source != CDT_SOURCE_ID for c in response.citations):
         updates["aviso_normativo"] = AVISO_EXAMEN_NORMATIVO
 
     requires_confirm = bool(
-        updates.get("requires_confirmation") or response.requires_confirmation
+        updates.get("requires_confirmation")
+        if "requires_confirmation" in updates
+        else response.requires_confirmation
     )
     if blocked_auto_close:
         guard_step = AgentTraceStep(
@@ -259,10 +326,17 @@ def _apply_safety_guardrails(
             detail="Aviso de seguridad normativa inyectado (sin presurización ni apertura energizada).",
             status="warn",
         )
-    elif requires_confirm:
+    elif updates.get("speech_reply") == AMBIGUOUS_VOICE_REPLY:
         guard_step = AgentTraceStep(
             step="Guardrails y validación humana",
-            detail=f"Acción {response.action} en espera de confirmación humana.",
+            detail="Frase ambigua: sin cambio automático de estado; requiere confirmación manual.",
+            status="info",
+        )
+    elif requires_confirm:
+        effective_action = updates.get("action", response.action)
+        guard_step = AgentTraceStep(
+            step="Guardrails y validación humana",
+            detail=f"Acción {effective_action} en espera de confirmación humana.",
             status="info",
         )
     else:
@@ -334,7 +408,12 @@ class ConversationalAgentService:
         # Transcripción opcional vía nodo GTX 1660 si llegó audio sin texto.
         if audio_bytes and not transcript and self.inference_url:
             t_stt = time.perf_counter()
-            transcript = await self._remote_transcribe(audio_bytes, audio_filename)
+            try:
+                transcript = await asyncio.wait_for(
+                    self._remote_transcribe(audio_bytes, audio_filename), timeout=STT_TIMEOUT_S
+                )
+            except TimeoutError:
+                transcript = ""
             stt_ms = int(round((time.perf_counter() - t_stt) * 1000))
             trace.append(
                 AgentTraceStep(
@@ -404,9 +483,31 @@ class ConversationalAgentService:
 
         blocked_close = _is_close_finding_request(_norm(transcript))
 
+        # No invocar el modelo en contextos peligrosos ni ante una intención ambigua.
+        if _safety_reply(transcript, {r.rule_id for r in rules}) or _is_ambiguous_voice(transcript):
+            guarded_early = _apply_safety_guardrails(
+                AgentTurnResponse(
+                    transcript=transcript,
+                    speech_reply=AMBIGUOUS_VOICE_REPLY,
+                    citations=[_to_citation(r) for r in rules],
+                    reasoning_steps=trace,
+                ),
+                blocked_auto_close=blocked_close,
+            )
+            return guarded_early.model_copy(
+                update={"latency_ms": int(round((time.perf_counter() - t0) * 1000))}
+            )
+
         if self.inference_url:
             t_llm = time.perf_counter()
-            remote = await self._remote_chat(transcript, state, rules, image, image_model, images)
+            chat_timeout = 48.0 if (images or image) else CHAT_TIMEOUT_S
+            try:
+                remote = await asyncio.wait_for(
+                    self._remote_chat(transcript, state, rules, image, image_model, images),
+                    timeout=chat_timeout,
+                )
+            except TimeoutError:
+                remote = None
             llm_ms = int(round((time.perf_counter() - t_llm) * 1000))
             if remote is not None:
                 guarded = _apply_safety_guardrails(
@@ -448,14 +549,15 @@ class ConversationalAgentService:
 
     async def _remote_transcribe(self, audio_bytes: bytes, filename: str) -> str:
         try:
-            async with httpx.AsyncClient(timeout=12.0) as client:
+            async with httpx.AsyncClient(timeout=STT_TIMEOUT_S) as client:
                 res = await client.post(
                     f"{self.inference_url}/transcribe",
                     headers=self._auth_headers(),
                     files={"audio": (filename, audio_bytes, "audio/webm")},
                 )
             if res.is_success:
-                return str(res.json().get("text") or "").strip()
+                text = str(res.json().get("text") or "").strip()
+                return text if len(text) <= 4000 else ""
         except (httpx.HTTPError, ValueError):
             return ""
         return ""

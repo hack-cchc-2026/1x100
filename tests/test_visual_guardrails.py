@@ -473,3 +473,41 @@ def test_visual_targets_cover_all_protocol_steps():
     assert corroborates("CERAMICA_ADHERENCIA", "Baldosas agrietadas")
     assert not corroborates("PENDIENTE_DESAGUE", "Tubería de desagüe de lavamanos")
     assert not corroborates("DIFERENCIAL_Y_ROTULACION", "Tres interruptores sueltos")
+
+
+def test_inference_node_chat_accepts_up_to_4_images_and_rejects_5(monkeypatch):
+    from fastapi.testclient import TestClient
+    from scripts import inference_node
+
+    captured = []
+    original = httpx.AsyncClient
+
+    async def handle(request):
+        assert request.url.path == "/api/chat"
+        captured.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    monkeypatch.setattr(inference_node, "NODE_TOKEN", "")
+    monkeypatch.setattr(inference_node, "OLLAMA_URL", "http://ollama-test")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
+
+    node_client = TestClient(inference_node.app)
+    res_4 = node_client.post(
+        "/chat",
+        json={
+            "model": "gemma4:e2b",
+            "messages": [{"role": "user", "content": "Revisa estas 4 fotos", "images": ["a", "b", "c", "d"]}],
+        },
+    )
+    assert res_4.status_code == 200, res_4.text
+    assert len(captured) == 1
+    assert captured[0]["messages"][0]["images"] == ["a", "b", "c", "d"]
+
+    res_5 = node_client.post(
+        "/chat",
+        json={
+            "model": "gemma4:e2b",
+            "messages": [{"role": "user", "content": "5 fotos", "images": ["a", "b", "c", "d", "e"]}],
+        },
+    )
+    assert res_5.status_code == 422

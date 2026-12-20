@@ -406,6 +406,8 @@ class InspectionReportVersion(BaseModel):
     # Golpe por control: sugerencia comparada con la referencia y decisión del inspector.
     acoustic_exam: list[dict[str, object]] = Field(default_factory=list)
     acoustic_notice: str | None = None
+    telegram_destination: str | None = None
+    proposal_deliveries: dict[str, str] = Field(default_factory=dict)
 
 
 class HumanReviewDecision(BaseModel):

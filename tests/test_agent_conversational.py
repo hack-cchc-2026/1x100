@@ -200,6 +200,48 @@ def test_agent_guards_negated_finding_close_request_and_normative_action_clamp(
     assert "encargado" in c_body["speech_reply"].lower()
 
 
+def test_agent_abstains_on_ambiguous_voice(tmp_path: Path) -> None:
+    app = create_app(AppSettings(
+        db_path=tmp_path / "ambiguity.db", evidence_dir=tmp_path / "ev",
+        development=True, offline_mode=True, seed_on_startup=False,
+    ))
+    client = TestClient(app)
+    for text in ("No conforme", "No hay falla", "No se ve", "¿Se puede cerrar?"):
+        response = client.post("/api/v1/agent/turn", data={"transcript_text": text})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["action"] == "NONE"
+        assert not body["args"]
+        assert not body["requires_confirmation"]
+        assert "manualmente" in body["speech_reply"] or "Encargado" in body["speech_reply"]
+
+
+def test_remote_unsafe_speech_is_replaced(monkeypatch) -> None:
+    import asyncio
+    from aguila.backend.agent import (
+        AgentTurnResponse, ConversationalAgentService, SAFETY_RIDAA_R03,
+        SAFETY_RIC_ELECTRICAL, CLOSE_FINDING_GUARD_REPLY, STT_TIMEOUT_S, CHAT_TIMEOUT_S,
+    )
+
+    service = ConversationalAgentService(NormativeCatalog.from_migrations_dir(Path("supabase/migrations")),
+                                         inference_url="http://unused")
+    assert STT_TIMEOUT_S + CHAT_TIMEOUT_S < 16
+    for unsafe, expected in (
+        ("Presuriza la instalación ahora.", SAFETY_RIDAA_R03),
+        ("Abre la caja energizada y revisa los cables.", SAFETY_RIC_ELECTRICAL),
+        ("Hallazgo cerrado automáticamente.", CLOSE_FINDING_GUARD_REPLY),
+    ):
+        async def remote(transcript, state, rules, *_args, **_kwargs):
+            return AgentTurnResponse(transcript=transcript, speech_reply=unsafe,
+                                     action="MARK_CONFORMANT", args={"note": unsafe}, engine="REMOTE_LLM")
+        monkeypatch.setattr(service, "_remote_chat", remote)
+        result = asyncio.run(service.handle_turn(transcript_text="Haz una nota breve"))
+        assert result.action == "NONE"
+        assert result.speech_reply == expected
+        assert result.args == {}
+        assert result.safety_notice == expected
+
+
 def test_agent_turn_includes_structured_reasoning_trace_and_latency(
     tmp_path: Path,
 ) -> None:

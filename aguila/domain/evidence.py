@@ -16,6 +16,18 @@ from aguila.domain.models import PhotoQualityResult
 
 SAFE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
 ALLOWED_EXTS = {"jpg", "wav"}
+MAX_PHOTO_PIXELS = 20_000_000
+
+
+def open_jpeg(image_bytes: bytes) -> Image.Image:
+    """Restrict the decoder and reject oversized dimensions before pixel decoding."""
+    if not image_bytes.startswith(b"\xff\xd8\xff"):
+        raise ValueError("Se requiere una imagen JPEG.")
+    image = Image.open(io.BytesIO(image_bytes), formats=["JPEG"])
+    if image.width * image.height > MAX_PHOTO_PIXELS:
+        image.close()
+        raise ValueError("Imagen demasiado grande.")
+    return image
 
 
 def evaluate_photo_quality(
@@ -25,7 +37,7 @@ def evaluate_photo_quality(
     max_brightness: float = 245.0,
 ) -> PhotoQualityResult:
     """Evalúa nitidez (varianza del Laplaciano 2D) e iluminación tras normalizar orientación EXIF."""
-    with Image.open(io.BytesIO(image_bytes)) as img:
+    with open_jpeg(image_bytes) as img:
         normalized = ImageOps.exif_transpose(img)
         gray = normalized.convert("L")
         gray.thumbnail((640, 640), Image.Resampling.BILINEAR)
@@ -159,7 +171,7 @@ class EvidenceVault:
     def save_jpeg(self, file_id: str, image_bytes: bytes) -> SavedEvidence:
         """Comprime, limpia EXIF y guarda JPEG de forma atómica."""
         target = self.resolve_safe_path(file_id, ext="jpg")
-        with Image.open(io.BytesIO(image_bytes)) as img:
+        with open_jpeg(image_bytes) as img:
             compressed = self._compress_jpeg(img)
         digest = self._write_atomic(target, compressed)
         return SavedEvidence(

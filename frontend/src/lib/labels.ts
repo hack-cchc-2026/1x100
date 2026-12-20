@@ -194,7 +194,7 @@ export function getTaskCategory(ctrl: ControlInstance): TaskCategoryMeta {
       label: "Prueba acústica + foto",
       className: "task-cat-acoustic",
       quickChips: [
-        "Suena hueco en borde",
+        "Suena distinto en borde",
         "Palmeta suelta",
         "Fragua incompleta",
       ],

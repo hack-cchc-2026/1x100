@@ -8,6 +8,7 @@ import type {
   NormativeInputs,
   NormativeMeasureSpec,
   NormativeOutcome,
+  NormativeTramo,
 } from "../types";
 
 const EPS = 1e-9;
@@ -61,12 +62,90 @@ function compare(spec: NormativeMeasureSpec, value: number): [boolean | null, st
   ];
 }
 
+/** Precisión de huincha por unidad; espejo de MARGEN_POR_UNIDAD en el backend. */
+const MARGEN_POR_UNIDAD: Record<string, number> = { mm: 1, cm: 0.1, m: 0.01 };
+
+export function margenOf(spec: NormativeMeasureSpec): number {
+  if (spec.comparator === "range" || spec.comparator === "target") return 0;
+  return spec.margen ?? MARGEN_POR_UNIDAD[spec.unit] ?? 0;
+}
+
+/** Botones que ve el inspector para una medida, en orden. */
+export function tramoOptions(spec: NormativeMeasureSpec): Array<{ tramo: NormativeTramo; label: string }> {
+  const u = spec.unit;
+  const lim = fmt(spec.limit);
+  if (spec.comparator === "target") {
+    return [
+      { tramo: "si", label: `Sí, ${lim} ${u}` },
+      { tramo: "no", label: "No" },
+    ];
+  }
+  if (spec.comparator === "range" && spec.limit_max != null) {
+    const top = fmt(spec.limit_max);
+    return [
+      { tramo: "bajo", label: `Menos de ${lim}` },
+      { tramo: "medio", label: `${lim} a ${top} ${u}` },
+      { tramo: "sobre", label: `Más de ${top}` },
+    ];
+  }
+  const b = margenOf(spec);
+  if (b === 0) {
+    return spec.comparator === "min"
+      ? [
+          { tramo: "bajo", label: `Menos de ${lim} ${u}` },
+          { tramo: "sobre", label: `${lim} ${u} o más` },
+        ]
+      : [
+          { tramo: "bajo", label: `${lim} ${u} o menos` },
+          { tramo: "sobre", label: `Más de ${lim} ${u}` },
+        ];
+  }
+  const lo = fmt(spec.limit - b);
+  const hi = fmt(spec.limit + b);
+  return [
+    { tramo: "bajo", label: `Menos de ${lo}` },
+    { tramo: "medio", label: `${lo} a ${hi} ${u}` },
+    { tramo: "sobre", label: `Más de ${hi}` },
+  ];
+}
+
+function compareTramo(spec: NormativeMeasureSpec, tramo: NormativeTramo): [boolean | null, string] {
+  const u = spec.unit;
+  const lim = fmt(spec.limit);
+  const b = margenOf(spec);
+  const lo = fmt(spec.limit - b);
+  const hi = fmt(spec.limit + b);
+  if (spec.comparator === "target") {
+    return tramo === "si"
+      ? [true, `Declarado igual a ${lim} ${u}`]
+      : [null, `Declarado distinto de ${lim} ${u}; la norma fija ese valor sin tolerancia publicada, lo define el revisor`];
+  }
+  if (spec.comparator === "range" && spec.limit_max != null) {
+    const top = fmt(spec.limit_max);
+    if (tramo === "medio") return [true, `Declarado dentro del rango ${lim}–${top} ${u}`];
+    const side = tramo === "bajo" ? `menos de ${lim}` : `más de ${top}`;
+    return [false, `Declarado ${side} ${u}, fuera del rango ${lim}–${top} ${u}`];
+  }
+  if (tramo === "medio") {
+    return [null, `Declarado entre ${lo} y ${hi} ${u}, en el límite de ${lim} ${u}: mide con precisión`];
+  }
+  if (spec.comparator === "min") {
+    if (tramo === "bajo") return [false, `Declarado menos de ${lo} ${u} < mínimo ${lim} ${u}`];
+    return [true, `Declarado ${b ? `más de ${hi}` : `${lim} o más`} ${u} ≥ mínimo ${lim} ${u}`];
+  }
+  if (tramo === "sobre") return [false, `Declarado más de ${hi} ${u} > máximo ${lim} ${u}`];
+  return [true, `Declarado ${b ? `menos de ${lo}` : `${lim} o menos`} ${u} ≤ máximo ${lim} ${u}`];
+}
+
 export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[string]): NormativeCheckResult {
   const aplica = input?.aplica ?? true;
   const measures = def.measures.map((spec) => {
     const value = aplica ? parseMeasure(input?.valores?.[spec.key]) : null;
-    const [ok, detail] = value === null ? [null, "Sin medición"] : compare(spec, value);
-    return { ...spec, value, ok, detail };
+    // Una cifra escrita manda sobre el tramo.
+    const tramo = aplica && value === null ? input?.tramos?.[spec.key] ?? null : null;
+    const [ok, detail]: [boolean | null, string] =
+      value !== null ? compare(spec, value) : tramo ? compareTramo(spec, tramo) : [null, "Sin medición"];
+    return { ...spec, margen: margenOf(spec), value, tramo, ok, detail };
   });
   let outcome: NormativeOutcome;
   let motivo: string;
@@ -84,7 +163,7 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
     motivo = "Sin medidas definidas para contrastar en terreno.";
   } else if (measures.some((m) => m.ok === null)) {
     outcome = "REQUIERE_REVISION";
-    const pending = measures.filter((m) => m.value === null).map((m) => m.label);
+    const pending = measures.filter((m) => m.value === null && !m.tramo).map((m) => m.label);
     motivo = pending.length
       ? `Falta medir: ${pending.join(", ")}.`
       : measures.filter((m) => m.ok === null).map((m) => m.detail).join("; ") + ".";
@@ -114,11 +193,15 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
 export function measurementBlocker(results: NormativeCheckResult[]): string | null {
   for (const rule of results) {
     if (rule.outcome === "NO_APLICA") continue;
-    const pending = rule.measures.find(m => m.value == null || m.ok !== true);
+    const pending = rule.measures.find(m => m.ok !== true);
     if (pending) {
-      return pending.value == null
-        ? `Falta medir: ${pending.label}. Completa la medida o salta este control por ahora.`
-        : `Revisa la medida: ${pending.label}. Si hay un problema, regístralo.`;
+      if (pending.value == null && !pending.tramo) {
+        return `Falta medir: ${pending.label}. Elige un tramo o salta este control por ahora.`;
+      }
+      if (pending.tramo === "medio") {
+        return `${pending.label} quedó en el límite. Anota la cifra exacta o marca Tiene problema.`;
+      }
+      return `Revisa la medida: ${pending.label}. Si hay un problema, regístralo.`;
     }
     if (rule.outcome === "NO_CUMPLE") return `Revisa la regla ${rule.rule_id}.`;
   }
@@ -131,7 +214,10 @@ export function evaluateStep(defs: NormativeCheckDef[], inputs: NormativeInputs)
 
 /** Convierte lo escrito por el inspector al JSON que espera el backend. */
 export function serializeInputs(defs: NormativeCheckDef[], inputs: NormativeInputs): string {
-  const out: Record<string, { aplica: boolean; valores: Record<string, number> }> = {};
+  const out: Record<
+    string,
+    { aplica: boolean; valores: Record<string, number>; tramos?: Record<string, NormativeTramo> }
+  > = {};
   for (const def of defs) {
     const given = inputs[def.rule_id];
     if (!given) continue;
@@ -140,7 +226,15 @@ export function serializeInputs(defs: NormativeCheckDef[], inputs: NormativeInpu
       const n = parseMeasure(given.valores[spec.key]);
       if (n !== null) valores[spec.key] = n;
     }
-    if (!given.aplica || Object.keys(valores).length) out[def.rule_id] = { aplica: given.aplica, valores };
+    const tramos: Record<string, NormativeTramo> = {};
+    for (const spec of def.measures) {
+      const t = given.tramos?.[spec.key];
+      if (t && !(spec.key in valores)) tramos[spec.key] = t;
+    }
+    const hasTramos = Object.keys(tramos).length > 0;
+    if (!given.aplica || Object.keys(valores).length || hasTramos) {
+      out[def.rule_id] = { aplica: given.aplica, valores, ...(hasTramos ? { tramos } : {}) };
+    }
   }
   return Object.keys(out).length ? JSON.stringify(out) : "";
 }

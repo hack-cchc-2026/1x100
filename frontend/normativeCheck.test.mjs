@@ -81,3 +81,32 @@ test('applicable measurements must be complete and valid before conformity', () 
   assert.equal(measurementBlocker([evaluateRule(H01, { aplica: false, valores: {} })]), null);
   assert.equal(measurementBlocker([evaluateRule({ ...PIN, measures: [] })]), null);
 });
+
+const tramo = (k, t) => ({ aplica: true, valores: {}, tramos: { [k]: t } });
+
+test('tramos de un toque reflejan el backend sin inventar una cifra', () => {
+  assert.equal(evaluateRule(H01, tramo('altura_piso_cielo_m', 'sobre')).outcome, 'CUMPLE');
+  assert.equal(evaluateRule(H01, tramo('altura_piso_cielo_m', 'bajo')).outcome, 'NO_CUMPLE');
+  const medio = evaluateRule(H01, tramo('altura_piso_cielo_m', 'medio'));
+  assert.equal(medio.outcome, 'REQUIERE_REVISION');
+  assert.equal(medio.measures[0].value, null);
+  assert.match(medio.motivo, /2,29 y 2,31/);
+  assert.equal(evaluateRule(S15, tramo('altura_mecanismo_m', 'si')).measures[0].ok, true);
+  assert.equal(evaluateRule(S15, tramo('altura_mecanismo_m', 'no')).measures[0].ok, null);
+});
+
+test('el tramo en el límite y el valor fijo distinto bloquean Está bien', () => {
+  assert.match(measurementBlocker([evaluateRule(H01, tramo('altura_piso_cielo_m', 'medio'))]), /en el límite/);
+  assert.ok(measurementBlocker([evaluateRule(S15, tramo('altura_mecanismo_m', 'no'))]));
+  assert.equal(measurementBlocker([evaluateRule(H01, tramo('altura_piso_cielo_m', 'sobre'))]), null);
+  assert.match(measurementBlocker([evaluateRule(H01, { aplica: true, valores: {} })]), /Falta medir/);
+});
+
+test('serializa el tramo y la cifra escrita manda', () => {
+  assert.deepEqual(JSON.parse(serializeInputs([H01], { 'OGUC-H01': tramo('altura_piso_cielo_m', 'sobre') })),
+    { 'OGUC-H01': { aplica: true, valores: {}, tramos: { altura_piso_cielo_m: 'sobre' } } });
+  const both = { aplica: true, valores: { altura_piso_cielo_m: '2,2' }, tramos: { altura_piso_cielo_m: 'sobre' } };
+  assert.deepEqual(JSON.parse(serializeInputs([H01], { 'OGUC-H01': both })),
+    { 'OGUC-H01': { aplica: true, valores: { altura_piso_cielo_m: 2.2 } } });
+  assert.equal(evaluateRule(H01, both).outcome, 'NO_CUMPLE');
+});

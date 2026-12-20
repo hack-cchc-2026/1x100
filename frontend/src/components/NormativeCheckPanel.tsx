@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Scale } from "lucide-react";
-import { evaluateStep, outcomeBadgeClass } from "../lib/normativeCheck";
-import type { NormativeCheckDef, NormativeCheckResult, NormativeInputs } from "../types";
+import { evaluateStep, outcomeBadgeClass, tramoOptions } from "../lib/normativeCheck";
+import type { NormativeCheckDef, NormativeCheckResult, NormativeInputs, NormativeTramo } from "../types";
 
 interface NormativeCheckPanelProps {
   defs: NormativeCheckDef[];
@@ -10,11 +11,13 @@ interface NormativeCheckPanelProps {
 }
 
 /**
- * Entrecruce normativo del control activo: el inspector ingresa lo medido y ve
+ * Entrecruce normativo del control activo: el inspector elige con un toque el
+ * tramo de lo medido (o anota la cifra si quiere) y ve
  * la sugerencia (cumple / no cumple / requiere revisión). No es dictamen: el
  * encargado la confirma o la descarta en su bandeja.
  */
 export function NormativeCheckPanel({ defs, inputs, notice, onChange }: NormativeCheckPanelProps) {
+  const [typing, setTyping] = useState<Record<string, boolean>>({});
   if (!defs.length) return null;
   const results = evaluateStep(defs, inputs);
   const anyFail = results.some((r) => r.outcome === "NO_CUMPLE");
@@ -48,24 +51,62 @@ export function NormativeCheckPanel({ defs, inputs, notice, onChange }: Normativ
             {def.guia && <p className="muted-text">{def.guia}</p>}
 
             {given.aplica &&
-              def.measures.map((m) => {
+              def.measures.map((m, j) => {
                 const id = `norm-${def.rule_id}-${m.key}`;
+                const typed = given.valores[m.key] ?? "";
+                const chosen = given.tramos?.[m.key];
+                const showInput = typing[id] || typed !== "" || res.measures[j]?.tramo === "medio";
+                const pick = (tramo: NormativeTramo) => {
+                  const tramos = { ...(given.tramos ?? {}) };
+                  if (chosen === tramo) delete tramos[m.key];
+                  else tramos[m.key] = tramo;
+                  update(def.rule_id, { tramos });
+                };
                 return (
                   <div key={m.key} className="norm-measure">
-                    <label htmlFor={id}>
+                    <span id={`${id}-label`} className="norm-measure-label">
                       {m.label} ({m.unit})
-                    </label>
-                    <input
-                      id={id}
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      placeholder={placeholderFor(m)}
-                      value={given.valores[m.key] ?? ""}
-                      onChange={(e) =>
-                        update(def.rule_id, { valores: { ...given.valores, [m.key]: e.target.value } })
-                      }
-                    />
+                    </span>
+                    <div className="chips-grid norm-tramos" role="group" aria-labelledby={`${id}-label`}>
+                      {tramoOptions(m).map((o) => (
+                        <button
+                          key={o.tramo}
+                          type="button"
+                          className={`chip-btn ${chosen === o.tramo && !typed ? "active" : ""}`}
+                          aria-pressed={chosen === o.tramo && !typed}
+                          disabled={typed !== ""}
+                          onClick={() => pick(o.tramo)}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                    {showInput ? (
+                      <>
+                        <label htmlFor={id} className="sr-only">
+                          {m.label} en {m.unit}
+                        </label>
+                        <input
+                          id={id}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          placeholder={`Cifra exacta (${placeholderFor(m)})`}
+                          value={typed}
+                          onChange={(e) =>
+                            update(def.rule_id, { valores: { ...given.valores, [m.key]: e.target.value } })
+                          }
+                        />
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-ghost"
+                        onClick={() => setTyping((prev) => ({ ...prev, [id]: true }))}
+                      >
+                        Anotar cifra exacta (opcional)
+                      </button>
+                    )}
                   </div>
                 );
               })}

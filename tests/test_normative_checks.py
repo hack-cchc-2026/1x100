@@ -298,3 +298,73 @@ def test_zona_humeda_marcable_no_aplica_en_visita(tmp_path: Path) -> None:
         assert r.status_code == 201
         assert r.json()["normative_checks"] == []
         assert r.json()["metrics"]["not_applicable_na"] == 1
+
+
+def _measure(results: list[dict], rule_id: str, key: str) -> dict:
+    return next(m for m in _by_rule(results)[rule_id]["measures"] if m["key"] == key)
+
+
+def test_tramos_minimo_tres_tramos_sin_cifra() -> None:
+    def run(tramo: str) -> dict:
+        return _by_rule(evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+            {"OGUC-H01": {"tramos": {"altura_piso_cielo_m": tramo}}}
+        )))["OGUC-H01"]
+
+    assert run("sobre")["outcome"] == "CUMPLE"
+    assert run("bajo")["outcome"] == "NO_CUMPLE"
+    medio = run("medio")
+    # En el límite es dudoso: nunca se convierte en cumple.
+    assert medio["outcome"] == "REQUIERE_REVISION"
+    assert medio["measures"][0]["ok"] is None
+    assert medio["measures"][0]["value"] is None
+    assert medio["measures"][0]["tramo"] == "medio"
+    assert "2,29 y 2,31" in medio["motivo"]
+
+
+def test_tramos_maximo_y_rango() -> None:
+    res = evaluate_step(CONFIG, CATALOG, "CERAMICA_ADHERENCIA", parse_rule_inputs(
+        {"CDT-CER-01": {"tramos": {"ceja_mm": "bajo"}}}
+    ))
+    assert _measure(res, "CDT-CER-01", "ceja_mm")["ok"] is True
+    res = evaluate_step(CONFIG, CATALOG, "CERAMICA_ADHERENCIA", parse_rule_inputs(
+        {"CDT-CER-01": {"tramos": {"ceja_mm": "sobre"}}}
+    ))
+    assert _by_rule(res)["CDT-CER-01"]["outcome"] == "NO_CUMPLE"
+    rango = evaluate_step(CONFIG, CATALOG, "BANO_ACCESIBLE", parse_rule_inputs(
+        {"OGUC-A27": {"tramos": {"altura_accesorio_inodoro_m": "medio"}}}
+    ))
+    assert _measure(rango, "OGUC-A27", "altura_accesorio_inodoro_m")["ok"] is True
+
+
+def test_tramos_valor_fijo_si_no_y_margen_cero() -> None:
+    si = evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"OGUC-S15": {"tramos": {"altura_mecanismo_m": "si"}}}
+    ))
+    assert _measure(si, "OGUC-S15", "altura_mecanismo_m")["ok"] is True
+    no = evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"OGUC-S15": {"tramos": {"altura_mecanismo_m": "no"}}}
+    ))
+    assert _measure(no, "OGUC-S15", "altura_mecanismo_m")["ok"] is None
+    # La sensibilidad se lee en la etiqueta: dos tramos, sin tramo en el límite.
+    ok = evaluate_step(CONFIG, CATALOG, "DIFERENCIAL_Y_ROTULACION", parse_rule_inputs(
+        {"RIC-E03": {"tramos": {"sensibilidad_ma": "bajo"}}}
+    ))
+    m = _measure(ok, "RIC-E03", "sensibilidad_ma")
+    assert m["ok"] is True and m["margen"] == 0
+    with pytest.raises(ValueError):
+        evaluate_step(CONFIG, CATALOG, "DIFERENCIAL_Y_ROTULACION", parse_rule_inputs(
+            {"RIC-E03": {"tramos": {"sensibilidad_ma": "medio"}}}
+        ))
+
+
+def test_tramos_invalidos_y_cifra_manda() -> None:
+    with pytest.raises(ValueError):
+        evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+            {"OGUC-S15": {"tramos": {"altura_mecanismo_m": "sobre"}}}
+        ))
+    with pytest.raises(ValueError):
+        parse_rule_inputs({"OGUC-H01": {"tramos": {"altura_piso_cielo_m": "quizas"}}})
+    res = evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"OGUC-H01": {"valores": {"altura_piso_cielo_m": 2.2}, "tramos": {"altura_piso_cielo_m": "sobre"}}}
+    ))
+    assert _by_rule(res)["OGUC-H01"]["outcome"] == "NO_CUMPLE"

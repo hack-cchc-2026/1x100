@@ -1494,7 +1494,10 @@ export function InspectorWorkspace({
                               : "¿Por qué no aplica?"}
                           </h3>
                           <div className="chips-grid">
-                            {SECONDARY_REASON_CHIPS.map((chip) => (
+                            {(activeCtrl.step_code === "BANO_ACCESIBLE"
+                              ? ["Baño no accesible", ...SECONDARY_REASON_CHIPS]
+                              : SECONDARY_REASON_CHIPS
+                            ).map((chip) => (
                               <button
                                 key={chip}
                                 type="button"

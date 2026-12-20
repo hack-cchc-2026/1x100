@@ -13,6 +13,11 @@
 #               target -> la norma fija un valor sin tolerancia publicada: igual al
 #                         límite cumple; distinto queda "requiere revisión" (nunca
 #                         "no cumple" automático, porque no hay tolerancia escrita).
+# Tramos (sin teclear): el inspector puede elegir con un toque "bajo", "medio"
+# (en el límite, ± margen) o "sobre" en lugar de escribir la cifra; en "target"
+# responde Sí/No. margen: ancho del tramo en el límite; si falta se usa la
+# precisión de la huincha según unidad (mm: 1, cm: 0,1, m: 0,01). margen 0 deja
+# dos tramos. El tramo en el límite es dudoso y no permite marcar conforme.
 # parte_visual: lo que la regla exige y no se mide (p. ej. superficie
 # antideslizante). Si existe, "cumple" baja a "requiere revisión" hasta que un
 # humano lo verifique.
@@ -30,6 +35,7 @@ steps:
           unit: mm
           comparator: max
           limit: 1
+          margen: 0  # límite de 1 mm: la huincha no distingue un tramo en el límite
 
   BANO_ACCESIBLE:
     - rule_id: OGUC-A21
@@ -132,6 +138,7 @@ steps:
           unit: mA
           comparator: max
           limit: 30
+          margen: 0  # se lee en la etiqueta: no hay error de medición
     - rule_id: RIC-E04
       guia: "Confirma que el tablero no esté dentro de baño, dormitorio, lavadero, clóset ni lugar de difícil acceso."
 
@@ -152,6 +159,7 @@ steps:
           unit: mm
           comparator: max
           limit: 1
+          margen: 0  # límite de 1 mm: la huincha no distingue un tramo en el límite
         - key: defecto_largo_mm
           label: "Largo del mayor defecto de pintura"
           unit: mm

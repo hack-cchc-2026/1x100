@@ -23,6 +23,18 @@ from aguila.domain.normativa_catalog import (
 
 CheckOutcome = Literal["CUMPLE", "NO_CUMPLE", "REQUIERE_REVISION", "NO_APLICA"]
 Comparator = Literal["min", "max", "target", "range"]
+# Respuesta por tramo, sin teclear la cifra: "bajo", "medio" o "sobre" para
+# mínimos, máximos y rangos; "si" o "no" para un valor fijo ("target").
+Tramo = Literal["bajo", "medio", "sobre", "si", "no"]
+TRAMOS_POR_COMPARADOR: dict[str, frozenset[str]] = {
+    "min": frozenset({"bajo", "medio", "sobre"}),
+    "max": frozenset({"bajo", "medio", "sobre"}),
+    "range": frozenset({"bajo", "medio", "sobre"}),
+    "target": frozenset({"si", "no"}),
+}
+# Margen del tramo "en el límite" por unidad: la precisión de una huincha o pie
+# de metro. Un tramo dudoso nunca se convierte en conformidad.
+MARGEN_POR_UNIDAD: dict[str, float] = {"mm": 1.0, "cm": 0.1, "m": 0.01}
 
 # Holgura numérica solo para errores de coma flotante, no es una tolerancia de obra.
 _EPS = 1e-9
@@ -53,6 +65,9 @@ class MeasureSpec(BaseModel):
     comparator: Comparator
     limit: float
     limit_max: float | None = None
+    # Ancho del tramo "en el límite" (± alrededor del límite). Sin valor se usa
+    # MARGEN_POR_UNIDAD; 0 deja solo dos tramos (cumple / no cumple).
+    margen: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _range_needs_max(self) -> "MeasureSpec":
@@ -60,7 +75,22 @@ class MeasureSpec(BaseModel):
             raise ValueError("limit_max va solo con comparator 'range'.")
         if self.limit_max is not None and self.limit_max < self.limit:
             raise ValueError("limit_max debe ser >= limit.")
+        if self.comparator in ("min", "max") and self.margen_efectivo >= self.limit > 0:
+            raise ValueError(
+                f"El margen de {self.key} no cabe bajo el límite; usa margen: 0 o uno menor."
+            )
         return self
+
+    @property
+    def margen_efectivo(self) -> float:
+        if self.comparator in ("range", "target"):
+            return 0.0
+        if self.margen is not None:
+            return self.margen
+        return MARGEN_POR_UNIDAD.get(self.unit, 0.0)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**self.model_dump(), "margen": self.margen_efectivo}
 
 
 class StepRuleCheck(BaseModel):
@@ -90,6 +120,8 @@ class RuleInput(BaseModel):
 
     aplica: bool = True
     valores: dict[str, float | None] = Field(default_factory=dict)
+    # Tramo elegido con un toque cuando no se escribe la cifra.
+    tramos: dict[str, Tramo] = Field(default_factory=dict)
 
 
 def load_normative_checks(path: Path) -> LoadResult:
@@ -168,6 +200,37 @@ def _compare(spec: MeasureSpec, value: float) -> tuple[bool | None, str]:
     )
 
 
+def _compare_tramo(spec: MeasureSpec, tramo: str) -> tuple[bool | None, str]:
+    """Traduce el tramo elegido a cumple / no cumple / dudoso, sin inventar una cifra."""
+    u = spec.unit
+    lim = _fmt(spec.limit)
+    b = spec.margen_efectivo
+    lo, hi = _fmt(spec.limit - b), _fmt(spec.limit + b)
+    if spec.comparator == "target":
+        if tramo == "si":
+            return True, f"Declarado igual a {lim} {u}"
+        return None, (
+            f"Declarado distinto de {lim} {u}; la norma fija ese valor sin tolerancia "
+            "publicada, lo define el revisor"
+        )
+    if spec.comparator == "range" and spec.limit_max is not None:
+        top = _fmt(spec.limit_max)
+        if tramo == "medio":
+            return True, f"Declarado dentro del rango {lim}–{top} {u}"
+        side = f"menos de {lim}" if tramo == "bajo" else f"más de {top}"
+        return False, f"Declarado {side} {u}, fuera del rango {lim}–{top} {u}"
+    if tramo == "medio":
+        return None, f"Declarado entre {lo} y {hi} {u}, en el límite de {lim} {u}: mide con precisión"
+    if spec.comparator == "min":
+        if tramo == "bajo":
+            return False, f"Declarado menos de {lo} {u} < mínimo {lim} {u}"
+        return True, f"Declarado {'más de ' + hi if b else lim + ' o más'} {u} ≥ mínimo {lim} {u}"
+    # max
+    if tramo == "sobre":
+        return False, f"Declarado más de {hi} {u} > máximo {lim} {u}"
+    return True, f"Declarado {'menos de ' + lo if b else lim + ' o menos'} {u} ≤ máximo {lim} {u}"
+
+
 def step_check_catalog(
     config: NormativeChecksConfig | None,
     catalog: NormativeCatalog,
@@ -195,7 +258,7 @@ def step_check_catalog(
                     "is_draft": rule.is_draft,
                     "guia": check.guia,
                     "parte_visual": check.parte_visual,
-                    "measures": [m.model_dump() for m in check.measures],
+                    "measures": [m.as_dict() for m in check.measures],
                 }
             )
         out[step_code] = items
@@ -223,22 +286,35 @@ def evaluate_step(
         if rule is None:
             continue
         given = inputs.get(check.rule_id, RuleInput())
-        extra = sorted(set(given.valores) - {m.key for m in check.measures})
+        specs = {m.key: m for m in check.measures}
+        extra = sorted((set(given.valores) | set(given.tramos)) - set(specs))
         if extra:
             raise ValueError(f"Medidas desconocidas para {check.rule_id}: {', '.join(extra)}.")
+        for key, tramo in given.tramos.items():
+            spec = specs[key]
+            if tramo not in TRAMOS_POR_COMPARADOR[spec.comparator]:
+                raise ValueError(f"Tramo inválido para {check.rule_id}.{key}: {tramo}.")
+            if tramo == "medio" and spec.comparator != "range" and spec.margen_efectivo == 0:
+                raise ValueError(f"{check.rule_id}.{key} no tiene tramo en el límite.")
 
         measures: list[dict[str, Any]] = []
         any_fail = False
         any_open = False
         for spec in check.measures:
             value = given.valores.get(spec.key) if given.aplica else None
-            if value is None:
-                ok, detail = None, "Sin medición"
-            else:
+            # Una cifra escrita manda sobre el tramo.
+            tramo = given.tramos.get(spec.key) if given.aplica and value is None else None
+            if value is not None:
                 ok, detail = _compare(spec, float(value))
+            elif tramo is not None:
+                ok, detail = _compare_tramo(spec, tramo)
+            else:
+                ok, detail = None, "Sin medición"
             any_fail = any_fail or ok is False
             any_open = any_open or ok is None
-            measures.append({**spec.model_dump(), "value": value, "ok": ok, "detail": detail})
+            measures.append(
+                {**spec.as_dict(), "value": value, "tramo": tramo, "ok": ok, "detail": detail}
+            )
 
         if not given.aplica:
             outcome: CheckOutcome = "NO_APLICA"
@@ -253,7 +329,7 @@ def evaluate_step(
             outcome = "REQUIERE_REVISION"
             motivo = "Sin medidas definidas para contrastar en terreno."
         elif any_open:
-            pendientes = [m["label"] for m in measures if m["value"] is None]
+            pendientes = [m["label"] for m in measures if m["value"] is None and m["tramo"] is None]
             motivo = (
                 f"Falta medir: {', '.join(pendientes)}."
                 if pendientes

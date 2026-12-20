@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from PIL import Image, ImageDraw, ImageFont
 
+from aguila.backend.telegram_brief import summary
 from aguila.domain.evidence import EvidenceVault
 from aguila.domain.models import (
     ContractsConfig,
@@ -376,66 +377,7 @@ def render_telegram_messages(
     if len(caption) > 1000:
         caption = caption[:997] + "…"
 
-    lines: list[str] = [
-        f"<b>FICHA TÉCNICA DE VISITA · {esc(report.unit_id)}</b>",
-        f"Obra: {esc(site_name)} (<code>{esc(report.site_id)}</code>)",
-        f"Inspector que revisó: <b>{esc(report.inspector_id)}</b>",
-        f"Emisión: {esc(clt_str)} · Protocolo <code>v{esc(report.protocol_version)}</code>",
-    ]
-    if report.recipient_name:
-        lines.append(f"Destinatario asignado: {esc(report.recipient_name)}")
-    if report.plan:
-        lines.append(
-            f"Plano: <code>{esc(report.plan.filename)}</code> (Rev. {esc(report.plan.revision)}) · "
-            f"SHA-256 <code>{esc(report.plan.sha256[:12])}…</code>"
-        )
-    lines.append("")
-    lines.append(
-        f"<b>Métricas:</b> Aplicables <b>{m.applicable_a}</b> · Conformes <b>{m.conformant_c}</b> · "
-        f"Hallazgos <b>{m.observed_o}</b> · Pendientes <b>{m.pending_p}</b> · No aplica <b>{m.not_applicable_na}</b>"
-    )
-
-    if observations:
-        lines.append("")
-        lines.append(f"<b>Hallazgos registrados ({len(observations)}):</b>")
-        for idx, obs in enumerate(observations[:8], start=1):
-            sev = "CRÍTICO" if obs.severity == "CRITICAL" else "ALTO"
-            r_name = _room_name(obs.room_code, obs.room_label, protocols)
-            s_title = _step_title(obs.step_code, obs.room_code, protocols)
-            note = _truncate(obs.inspector_note or obs.summary, 180)
-            contract_part = (
-                f" · {obs.contract_code} ({obs.clause_ref}, SLA {obs.sla_hours}h)"
-                if obs.contract_match_verified and obs.contract_code
-                else ""
-            )
-            acoustic_part = ""
-            if obs.local_comparison:
-                acoustic_part = f" · Audio: {LOCAL_COMP_LABELS.get(obs.local_comparison, obs.local_comparison)}"
-            elif obs.acoustic_classification:
-                acoustic_part = f" · Audio: {ACOUSTIC_LABELS.get(obs.acoustic_classification, obs.acoustic_classification)}"
-            lines.append(
-                f"{idx}. <b>[{esc(sev)}] {esc(r_name)} — {esc(s_title)}</b>\n"
-                f"   Nota: {esc(note)}{esc(acoustic_part)}{esc(contract_part)}"
-            )
-        if len(observations) > 8:
-            lines.append(f"… y {len(observations) - 8} hallazgo(s) más en el documento adjunto.")
-
-    if report.omitted_controls:
-        lines.append("")
-        lines.append(f"<b>Controles pendientes/postergados ({len(report.omitted_controls)}):</b>")
-        for om in report.omitted_controls[:5]:
-            lines.append(
-                f"• {esc(str(om.get('title', om.get('step_code', ''))))}: {esc(_truncate(str(om.get('reason', '')), 110))}"
-            )
-
-    lines.append("")
-    lines.append(f"<i>{esc(report.scope_limitation_note)}</i>")
-    lines.append("<i>Nota: Ninguna foto ni IA cierra hallazgos; la validación final corresponde al Encargado de Obra.</i>")
-
-    full_html = "\n".join(lines)
-    if len(full_html) > 4000:
-        full_html = full_html[:3960].rsplit("\n", 1)[0] + "\n\n<i>Detalle completo en el informe adjunto.</i>"
-    return caption, full_html
+    return caption, summary(report, handover_status == "BLOCKED_FOR_HANDOVER")
 
 
 def render_executive_html_report(

@@ -46,6 +46,7 @@ from aguila.backend.notifier import (
     TelegramHttpChannel,
 )
 from aguila.backend.normativa import build_normativa_router
+from aguila.backend.telegram_brief import proposal_document
 from aguila.backend.report_renderer import RenderedReportBundle, build_report_bundle
 from aguila.backend.reporting import ReceptionReportBuilder
 from aguila.backend.storage import AguilaV2Storage
@@ -447,6 +448,13 @@ def create_app(
             vault=vault,
         )
 
+    def _telegram_destination(report: InspectionReportVersion) -> str | None:
+        if not isinstance(channel, TelegramHttpChannel):
+            return None
+        return hashlib.sha256(json.dumps([
+            report.site_id, report.recipient_channel, str(channel.chat_id),
+        ]).encode()).hexdigest()
+
     async def _dispatch_report_via_channel(
         report: InspectionReportVersion,
         *,
@@ -488,8 +496,9 @@ def create_app(
         elif res.outcome == "OFFLINE_LOCAL":
             new_status = "LOCAL_ONLY" if report.recipient_warning is None else "PENDING_RECIPIENT"
 
-        if new_status != report.delivery_status:
-            updated = storage.update_report_delivery(report.report_id, new_status)
+        destination = _telegram_destination(report) if new_status == "ALERT_SENT" else None
+        if new_status != report.delivery_status or report.telegram_destination != destination:
+            updated = storage.update_report_delivery(report.report_id, new_status, destination)
             if updated is not None:
                 report = updated
         return report, res
@@ -1437,7 +1446,7 @@ def create_app(
         )
         request_hash = hashlib.sha256(options.model_dump_json().encode()).hexdigest()
         # Clientes anteriores sin op_id: reutilizar la misma versión si el contenido no cambió.
-        content = report.model_dump_json(exclude={"created_at", "report_id", "version_no"})
+        content = report.model_dump_json(exclude={"created_at", "report_id", "version_no", "telegram_destination", "proposal_deliveries"})
         key = options.op_id or "legacy:" + hashlib.sha256(content.encode()).hexdigest()
         try:
             report, created = storage.save_report_version(report, key, request_hash)
@@ -1816,6 +1825,47 @@ def create_app(
             "proposal": proposal.model_dump(),
             "decision": obs.remediation_decision,
         }
+
+    @app.post("/api/v1/reports/{report_id}/proposals/{observation_id}/send-telegram")
+    async def request_resolution(report_id: str, observation_id: str) -> dict[str, str]:
+        """Solicitud del encargado. No registra una decisión ni modifica el hallazgo."""
+        report = storage.get_report(report_id)
+        if report is None or report.site_id != cfg.site_id:
+            raise HTTPException(404, "Informe fuera de esta obra.")
+        destination = _telegram_destination(report)
+        if (cfg.offline_mode or cfg.telegram_dry_run or not destination
+                or not isinstance(channel, TelegramHttpChannel) or not channel.is_enabled()):
+            raise HTTPException(409, "Telegram deshabilitado.")
+        if report.delivery_status != "ALERT_SENT" or report.telegram_destination != destination:
+            raise HTTPException(409, "Enviar primero el informe a este chat.")
+        finding = next((f for f in report.findings if f.get("observation_id") == observation_id), None)
+        if not finding or finding.get("review_status") == "CLOSED_BY_HUMAN":
+            raise HTTPException(409, "El informe no incluye ese hallazgo abierto.")
+
+        def validate():
+            assignment = storage.get_site_assignment(report.site_id)
+            obs = storage.get_observation(observation_id)
+            if (not assignment or not report.recipient_channel
+                    or assignment.manager_channel != report.recipient_channel
+                    or assignment.manager_name != report.recipient_name):
+                raise HTTPException(409, "Verificar el encargado y emitir un nuevo informe.")
+            if (not obs or obs.site_id != report.site_id or obs.session_id != report.session_id
+                    or obs.unit_id != report.unit_id or obs.review_status == "CLOSED_BY_HUMAN"
+                    or obs.status == "VERIFIED_CLOSED" or obs.remediation_decision):
+                raise HTTPException(409, "Revisar estado o plan del hallazgo en Águila.")
+
+        validate()
+        reply = await get_remediation_options(observation_id, start_at=None)
+        caption, document = proposal_document(report, finding, reply["proposal"])
+        validate()
+        state = storage.proposal_delivery(report_id, observation_id, destination)
+        if state == "STALE":
+            raise HTTPException(409, "Verificar la entrega del informe.")
+        if state != "RESERVED":
+            return {"outcome": state, "duplicate": "yes"}
+        result = await asyncio.to_thread(channel.send_proposal, caption, document)
+        storage.proposal_delivery(report_id, observation_id, destination, result.outcome)
+        return {"outcome": result.outcome}
 
     @app.post("/api/v1/observations/{observation_id}/remediation/plan")
     async def choose_remediation_option(

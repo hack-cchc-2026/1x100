@@ -115,6 +115,38 @@ export function ManagerWorkspace({
   const [pendingDecision, setPendingDecision] = useState<PendingDecision | null>(
     null
   );
+  const [sendingProposal, setSendingProposal] = useState(false);
+  const [proposalStatus, setProposalStatus] = useState<Record<string, string>>({});
+
+  async function requestProposal(reportId: string, observationId: string) {
+    const key = JSON.stringify([reportId, observationId]);
+    function status(message: string) {
+      setProposalStatus((old) => ({ ...old, [key]: message }));
+    }
+    setSendingProposal(true);
+    status("Preparando propuesta…");
+    try {
+      const response = await fetch(
+        `/api/v1/reports/${encodeURIComponent(reportId)}/proposals/${encodeURIComponent(observationId)}/send-telegram`,
+        { method: "POST" }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        status(typeof data.detail === "string" ? data.detail : "Revisa los permisos de envío.");
+      } else if (data.outcome === "PROVIDER_ACCEPTED") {
+        status(data.duplicate ? "La propuesta ya fue enviada." : "Propuesta enviada. El hallazgo sigue abierto.");
+      } else if (data.outcome === "TIMEOUT_UNCERTAIN") {
+        status("Envío sin confirmar. Revisa el chat antes de volver a solicitar.");
+      } else {
+        status("Falló el envío. Revisa la conexión y la configuración de Telegram.");
+      }
+    } catch {
+      status("Sin confirmación del servidor. Revisa el chat.");
+    } finally {
+      setSendingProposal(false);
+    }
+  }
+
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -1317,6 +1349,25 @@ export function ManagerWorkspace({
                                     <p style={{ margin: "6px 0" }}>
                                       {f.inspector_text}
                                     </p>
+                                    {f.review_status !== "CLOSED_BY_HUMAN" && (
+                                      <div>
+                                        <button
+                                          type="button"
+                                          className="btn btn-compact"
+                                          disabled={sendingProposal || !tgEnabled || rep.delivery_status !== "ALERT_SENT"}
+                                          aria-label={`Pedir resolución por Telegram para ${rName}, ${sTitle}`}
+                                          onClick={() => void requestProposal(rep.report_id, f.observation_id)}
+                                        >
+                                          Pedir resolución por Telegram
+                                        </button>
+                                        <p role="status" className="muted-text">
+                                          {proposalStatus[JSON.stringify([rep.report_id, f.observation_id])] ||
+                                            (!tgEnabled ? "Telegram deshabilitado." :
+                                              rep.delivery_status !== "ALERT_SENT" ? "Envía primero el informe." :
+                                                "Envía alternativas al encargado sin aprobar trabajos.")}
+                                        </p>
+                                      </div>
+                                    )}
                                     {f.contract_verified && f.contract_code && (
                                       <div className="muted-text">
                                         Contrato {f.contract_code} ·{" "}

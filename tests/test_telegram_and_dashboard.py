@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -33,10 +34,13 @@ def _sharp_jpeg() -> bytes:
 
 def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) -> None:
     calls: list[tuple[str, bytes]] = []
+    fail_document = False
 
     def handler(request: httpx.Request) -> httpx.Response:
         method = request.url.path.rsplit("/", 1)[-1]
         calls.append((method, request.content))
+        if fail_document and method == "sendDocument":
+            return httpx.Response(400, json={"ok": False, "description": "Rejected"})
         return httpx.Response(200, json={"ok": True, "result": {"message_id": len(calls)}})
 
     channel = TelegramHttpChannel(
@@ -100,6 +104,8 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
         assert "Felipe Riquelme" in msg_payload
         assert "DEPTO-402" in msg_payload
         assert "Abrir Dashboard en" in msg_payload
+        assert "Conclusión" in json.loads(msg_payload)["text"]
+        assert all(b"Aguila_propuesta.html" not in raw for _, raw in calls)
 
         # Replay idempotente con mismo op_id NO vuelve a disparar Telegram.
         calls_before = len(calls)
@@ -123,6 +129,29 @@ def test_telegram_report_dispatch_idempotency_and_html_export(tmp_path: Path) ->
         assert "Felipe Riquelme" in exported.text
         assert "data:image/jpeg;base64," in exported.text
         assert "Sello de silicona cortado junto a tina." in exported.text
+
+        oid = body["findings"][0]["observation_id"]
+        route = f"/api/v1/reports/{body['report_id']}/proposals/{oid}/send-telegram"
+        fail_document = True
+        resend = client.post(f"/api/v1/reports/{body['report_id']}/send-telegram")
+        assert resend.json()["delivery_status"] == "DELIVERY_FAILED"
+        assert client.post(route).status_code == 409
+        fail_document = False
+        assert client.post(f"/api/v1/reports/{body['report_id']}/send-telegram").json()["delivery_status"] == "ALERT_SENT"
+        original = channel.chat_id
+        channel.chat_id = "another"
+        assert client.post(route).status_code == 409
+        channel.chat_id = original
+        before = len(calls)
+        assert client.post(route.replace(f"/{oid}/", "/otro/")).status_code == 409
+        assert client.post(route).json()["outcome"] == "PROVIDER_ACCEPTED"
+        assert len(calls) == before + 1
+        assert calls[-1][0] == "sendDocument"
+        assert b"Aguila_propuesta.html" in calls[-1][1]
+        assert b"CLP" in calls[-1][1]
+        assert client.post(route).json()["duplicate"]
+        assert len(calls) == before + 1
+        assert app.state.storage.get_observation(oid).remediation_decision is None
 
 
 def test_telegram_channel_redacts_token_and_respects_dry_run() -> None:
@@ -254,5 +283,27 @@ def test_manager_dashboard_kpis_seed_filter_and_rbac(tmp_path: Path, monkeypatch
     with TestClient(prod_app, base_url="https://testserver") as prod_client:
         prod_client.cookies.set(access.COOKIE, "tok")
         assert prod_client.get("/api/v1/manager/dashboard").status_code == 403
+        assert prod_client.post("/api/v1/reports/r/proposals/o/send-telegram").status_code == 403
         metadata["aguila_role"] = "SITE_MANAGER"
         assert prod_client.get("/api/v1/manager/dashboard").status_code == 200
+
+
+def test_los_boldos_document_and_priorities():
+    from types import SimpleNamespace
+    from aguila.backend.telegram_brief import proposal_document, summary
+
+    sample = REPO_ROOT / "docs/entrega/Demo/Los_Boldos_propuesta.json"
+    proposal = json.loads(sample.read_text(encoding="utf-8"))["proposal"]
+    finding = dict(observation_id=proposal["observation_id"], room_code="Baño",
+                   inspector_text="<prueba>", severity="CRITICAL", evidence_pending=True)
+    report = SimpleNamespace(unit_id="402", version_no=1, report_id="v1", inspector_id="Equipo",
+                             report_state="PARTIAL", metrics=SimpleNamespace(pending_p=2, applicable_a=5),
+                             findings=[dict(severity="HIGH", inspector_text="Otro")] * 4 + [finding])
+    brief = summary(report, True)
+    assert brief.index("&lt;prueba&gt;") < brief.index("Otro")
+    assert "falta evidencia" in brief and "Completar la inspección" in brief
+    caption, raw = proposal_document(report, finding, proposal)
+    assert "171.741" in caption and "Simulación" in caption
+    detail = raw.decode()
+    assert "&lt;prueba&gt;" in detail and "Excede plazo" in detail
+    assert all(o["titulo"] in detail for o in proposal["opciones"])

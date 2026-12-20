@@ -665,24 +665,52 @@ class AguilaV2Storage:
         return InspectionReportVersion.model_validate_json(row["payload_json"]) if row else None
 
     def update_report_delivery(
-        self, report_id: str, delivery_status: DeliveryStatus
+        self, report_id: str, delivery_status: DeliveryStatus, destination: str | None = None
     ) -> InspectionReportVersion | None:
-        """Actualiza el estado de entrega de un informe versionado existente."""
+        """Actualiza el estado de entrega sin perder solicitudes concurrentes."""
         with self._connect() as conn:
+            if self._postgres is None:
+                conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                "SELECT payload_json FROM inspection_reports WHERE report_id = ?",
+                "SELECT payload_json FROM inspection_reports WHERE report_id = ?"
+                + (" FOR UPDATE" if self._postgres else ""),
                 (report_id,),
             ).fetchone()
             if row is None:
                 return None
             updated = InspectionReportVersion.model_validate_json(row["payload_json"]).model_copy(
-                update={"delivery_status": delivery_status}
+                update={"delivery_status": delivery_status, "telegram_destination": destination}
             )
             conn.execute(
                 "UPDATE inspection_reports SET payload_json = ? WHERE report_id = ?",
                 (updated.model_dump_json(), report_id),
             )
             return updated
+
+    def proposal_delivery(self, report_id: str, oid: str, destination: str,
+                          result: str | None = None) -> str:
+        """Reserva antes de enviar. Un corte deja la entrega pendiente de verificación."""
+        with self._connect() as conn:
+            if self._postgres is None:
+                conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT payload_json FROM inspection_reports WHERE report_id = ?"
+                + (" FOR UPDATE" if self._postgres else ""), (report_id,),
+            ).fetchone()
+            if not row:
+                return "STALE"
+            report = InspectionReportVersion.model_validate_json(row["payload_json"])
+            key = destination + "/" + oid
+            if result is None:
+                if report.delivery_status != "ALERT_SENT" or report.telegram_destination != destination:
+                    return "STALE"
+                previous = report.proposal_deliveries.get(key)
+                if previous and previous not in ("FAILED", "OFFLINE_LOCAL"):
+                    return previous
+            report.proposal_deliveries[key] = result or "TIMEOUT_UNCERTAIN"
+            conn.execute("UPDATE inspection_reports SET payload_json = ? WHERE report_id = ?",
+                         (report.model_dump_json(), report_id))
+            return result or "RESERVED"
 
     # --- Observaciones e inspecciones existentes ---
 

@@ -25,9 +25,17 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     AGUILA_DB_PATH=/app/data/aguila_v2.db \
     AGUILA_EVIDENCE_DIR=/app/data/evidence \
-    AGUILA_FRONTEND_DIST=/app/frontend/dist
+    AGUILA_FRONTEND_DIST=/app/frontend/dist \
+    AZURE_CONFIG_DIR=/home/aguila/.azure
 
-RUN useradd --create-home --shell /bin/sh aguila
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && curl -fsSL https://aka.ms/InstallAzureCLIDeb -o /tmp/install-azure-cli.sh \
+    && bash /tmp/install-azure-cli.sh \
+    && rm -f /tmp/install-azure-cli.sh \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --shell /bin/sh aguila
 WORKDIR /app
 
 COPY --from=py-builder /opt/venv /opt/venv
@@ -37,7 +45,9 @@ COPY config ./config
 COPY data/fixtures ./data/fixtures
 COPY supabase/migrations ./supabase/migrations
 
-RUN mkdir -p /app/data/evidence && chown -R aguila:aguila /app
+RUN mkdir -p /app/data/evidence /home/aguila/.azure \
+    && chown -R aguila:aguila /app /home/aguila/.azure \
+    && chmod 700 /home/aguila/.azure
 USER aguila
 
 EXPOSE 8000

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateRule, measurementBlocker, parseMeasure, serializeInputs } from './src/lib/normativeCheck.ts';
+import { readFileSync } from 'node:fs';
+import { evaluateRule, evaluateStep, measurementBlocker, normativeVerificationComplete, parseMeasure, restoreNormativeInputs, serializeInputs } from './src/lib/normativeCheck.ts';
 
 const H01 = {
   rule_id: 'OGUC-H01', revision: 1, source_id: 'OGUC', article: '4.1.1', metodo: 'medicion',
@@ -79,6 +80,7 @@ test('applicable measurements must be complete and valid before conformity', () 
   assert.ok(measurementBlocker([evaluateRule(S15, val('altura_mecanismo_m', '0.96'))]));
   assert.equal(measurementBlocker([evaluateRule(H01, val('altura_piso_cielo_m', '2.4'))]), null);
   assert.equal(measurementBlocker([evaluateRule(H01, { aplica: false, valores: {} })]), null);
+  assert.match(measurementBlocker([evaluateRule(H01, { aplica: false, valores: {} })], true), /Todas las reglas/);
   assert.equal(measurementBlocker([evaluateRule({ ...PIN, measures: [] })]), null);
 });
 
@@ -109,4 +111,42 @@ test('serializa el tramo y la cifra escrita manda', () => {
   assert.deepEqual(JSON.parse(serializeInputs([H01], { 'OGUC-H01': both })),
     { 'OGUC-H01': { aplica: true, valores: { altura_piso_cielo_m: 2.2 } } });
   assert.equal(evaluateRule(H01, both).outcome, 'NO_CUMPLE');
+});
+
+test('restaura valores, tramos y aplicabilidad guardados al volver al control', () => {
+  const defs = [H01, PIN, S15];
+  const original = evaluateStep(defs, {
+    [H01.rule_id]: val('altura_piso_cielo_m', '2,4'),
+    [PIN.rule_id]: { aplica: false, valores: {} },
+    [S15.rule_id]: tramo('altura_mecanismo_m', 'si'),
+  });
+  const restored = restoreNormativeInputs(original);
+  assert.deepEqual(restored[H01.rule_id].valores, { altura_piso_cielo_m: '2.4' });
+  assert.equal(restored[PIN.rule_id].aplica, false);
+  assert.deepEqual(restored[S15.rule_id].valores, {});
+  assert.deepEqual(restored[S15.rule_id].tramos, { altura_mecanismo_m: 'si' });
+  assert.deepEqual(evaluateStep(defs, restored), original);
+  assert.deepEqual(restoreNormativeInputs([]), {});
+  assert.equal(normativeVerificationComplete(evaluateStep(defs, restored)), true);
+});
+
+test('solo marca Verificado un examen aplicable sin incumplimientos ni revisiones pendientes', () => {
+  const completed = evaluateRule(H01, val('altura_piso_cielo_m', '2.4'));
+  const excluded = evaluateRule(S15, { aplica: false, valores: {} });
+  assert.equal(normativeVerificationComplete([completed, excluded]), true);
+  assert.equal(normativeVerificationComplete([excluded]), false);
+  assert.equal(normativeVerificationComplete([]), false);
+  assert.equal(normativeVerificationComplete([completed, evaluateRule(PIN, val('defecto_largo_mm', '3'))]), false);
+  assert.equal(normativeVerificationComplete([evaluateRule(H01, val('altura_piso_cielo_m', '2.2'))]), false);
+});
+
+test('el panel normativo se reinicia por instancia y respeta la apertura manual', () => {
+  const workspace = readFileSync(new URL('./src/components/InspectorWorkspace.tsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('./src/components/NormativeCheckPanel.tsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('./src/App.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /<NormativeCheckPanel\s+key=\{activeCtrl\.instance_id\}/);
+  assert.match(panel, /manualOpen \?\? \(!verified && !recorded && visualElements\.length > 0\)/);
+  assert.match(panel, /setManualOpen\(!open\)/);
+  assert.match(panel, /Verificado ✓/);
+  assert.match(app, /normativeDrafts\[activeCtrl\.instance_id\] \?\? restoreNormativeInputs\(activeCtrl\.normative_checks \?\? \[\]\)/);
 });

@@ -87,6 +87,8 @@ def list_omitted_controls(instances: Iterable[ControlInstance]) -> list[dict[str
             continue
         if inst.control_state == "DEFERRED":
             reason = inst.deferred_reason or "Postergado por el inspector sin detalle."
+        elif inst.requires_recapture or inst.visual_validation_status == "rejected_evidence":
+            reason = "Evidencia visual rechazada; requiere recaptura."
         elif inst.control_state == "INCOMPLETE":
             missing = [e for e in inst.required_evidence if e not in inst.provided_evidence]
             reason = f"Evidencia obligatoria pendiente: {', '.join(missing) or 'verificar captura'}."

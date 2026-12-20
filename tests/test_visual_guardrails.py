@@ -115,10 +115,20 @@ def test_rejected_photo_can_be_replaced_after_sync(tmp_path, monkeypatch):
     url = _control(client, "SELLO_SILICONA_TINA")
     r = client.post(url, data={"op_id":"op_guard_bad","outcome":"CONFORMANT","physical_confirmed":"true"},
                     files={"photo":("blur.jpg",_jpeg(flat=True),"image/jpeg")})
-    assert r.status_code == 201
+    assert r.status_code == 422
+    assert r.json()["aligned"] is False
     assert r.json()["control"]["control_state"] == "INCOMPLETE"
+    assert r.json()["control"]["requires_recapture"] is True
     assert r.json()["photo_quality"]["is_acceptable"] is False
     assert "PHOTO" not in r.json()["control"]["provided_evidence"]
+    r_offline = client.post(
+        url,
+        data={"op_id":"op_guard_bad_off","outcome":"CONFORMANT","physical_confirmed":"true","offline_sync":"true"},
+        files={"photo":("blur.jpg",_jpeg(flat=True),"image/jpeg")},
+    )
+    assert r_offline.status_code == 201
+    assert r_offline.json()["control"]["control_state"] == "INCOMPLETE"
+    assert r_offline.json()["control"]["requires_recapture"] is True
     assert _submit(client, url, "op_guard_retake", physical_confirmed="true").json()["control"]["control_state"] == "CONFORMANT"
 
 
@@ -370,10 +380,15 @@ def _audit_client(tmp_path, monkeypatch, verdicts, assessments=None, detail="Sil
 
 def test_relevance_rejects_wrong_object_without_storing_and_preserves_finding(tmp_path, monkeypatch):
     client, url, seen = _audit_client(tmp_path, monkeypatch, ["WRONG_OBJECT", "UNCERTAIN"], detail="Una junta")
-    result = _submit(client, url, "op_wrong_object", physical_confirmed="true").json()
+    res_wrong = _submit(client, url, "op_wrong_object", physical_confirmed="true")
+    assert res_wrong.status_code == 422
+    result = res_wrong.json()
+    assert result["aligned"] is False
+    assert result["verdict"] == "WRONG_OBJECT"
     assert result["control"]["control_state"] == "INCOMPLETE"
+    assert result["control"]["requires_recapture"] is True
     assert "PHOTO" not in result["control"]["provided_evidence"]
-    assert "otro elemento" in result["agent_message"]
+    assert "no corresponde" in result["rejection_reason"]
     result = _submit(client, url, "op_uncertain", outcome="OBSERVED", inspector_text="Sello roto").json()
     assert result["observation"]["evidence_pending"]
     assert "No se distingue" in result["agent_message"]
@@ -512,3 +527,63 @@ def test_inference_node_chat_accepts_up_to_4_images_and_rejects_5(monkeypatch):
         },
     )
     assert res_5.status_code == 422
+
+
+@pytest.mark.parametrize(("description", "expected"), [
+    ("Muro blanco liso sin manchas ni rayas.", True),
+    ("Se aprecia una pared clara sin defectos, con zócalo.", True),
+    ("No se ven puertas ni ventanas, pero se distingue un muro blanco.", True),
+    ("Una ventana cerrada con marco blanco.", True),
+    ("No hay puertas, ventanas ni paredes. Solo un mueble.", False),
+    ("No se distingue una pared ni una ventana.", False),
+    ("Mancha en el piso, no se ve pintura ni muro.", False),
+    ("Pintura no visible, solo un mueble.", False),
+])
+def test_bedroom_visible_objects_and_negative_descriptions(description, expected):
+    from aguila.backend.visual_evidence import corroborates
+
+    assert corroborates("PUERTAS_VENTANAS_Y_PINTURA", description) is expected
+
+
+@pytest.mark.parametrize("detail_available", [True, False])
+def test_bedroom_long_second_read_and_clear_failure(tmp_path, monkeypatch, detail_available):
+    original = httpx.AsyncClient
+    description = (
+        "Se distingue un muro blanco de terminación lisa, sin manchas evidentes. "
+        "El paño presenta una esquina visible y un zócalo claro. "
+        "También se aprecia el encuentro de la pared con el cielo y el borde de una ventana, "
+        "con iluminación lateral suficiente para observar sus superficies."
+    )
+    assert 140 < len(description) < 600
+
+    def respond(request):
+        payload = json.loads(request.content)
+        if payload["format"]["title"] == "PhotoRelevance":
+            value = {"verdict": "MATCH"}
+        elif payload["format"]["title"] == "DetailReview":
+            if not detail_available:
+                return httpx.Response(503)
+            value = {"visible": description}
+        else:
+            raise AssertionError("Unexpected schema")
+        return httpx.Response(200, json={"message": {"content": json.dumps(value)}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(respond)))
+    client = _client(tmp_path, monkeypatch, remote=True)
+    url = _control(client, "PUERTAS_VENTANAS_Y_PINTURA").replace("/evaluate", "/photo-review")
+    response = client.post(url, files={"photo": ("paint.jpg", _jpeg(), "image/jpeg")})
+    assert response.status_code == 200
+    review = response.json()
+    assert review["initial_verdict"] == "MATCH"
+    if detail_available:
+        assert review["verdict"] == "MATCH"
+        assert review["visible"] == description
+    else:
+        assert review["verdict"] == "UNCERTAIN"
+        assert "segunda lectura no se completó" in review["message"]
+
+    flat = client.post(url, files={"photo": ("flat.jpg", _jpeg(flat=True), "image/jpeg")})
+    assert flat.status_code == 422
+    assert flat.json()["aligned"] is False
+    assert flat.json()["verdict"] == "QUALITY"
+    assert "nitidez" in flat.json()["rejection_reason"]

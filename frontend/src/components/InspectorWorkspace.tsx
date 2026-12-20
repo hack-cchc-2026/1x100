@@ -5,6 +5,7 @@ import { getVisualGuideForItem } from "../constants/visualGuides";
 import { TrackerStrip } from "./DesignPrimitives";
 import { buildSessionTracker } from "../lib/analyticsLayout";
 import { evaluateStep, measurementBlocker } from "../lib/normativeCheck";
+import { BEDROOM_STEP, bedroomGuideElements, VISIBLE_ELEMENT_LABELS } from "../lib/bedroomVisualGuide";
 import { NormativeCheckPanel } from "./NormativeCheckPanel";
 import type { InspectionPlan } from "../lib/planRooms";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -54,7 +55,9 @@ import type {
   ProtocolsPayload,
   SessionSnapshot,
   SiteAssignment,
+  VisualAlignmentResult,
 } from "../types";
+import { formatVisualRejectionAlert } from "../lib/visualGate";
 
 type InspectorSubTab = "recorrido" | "resumen";
 
@@ -94,6 +97,7 @@ interface InspectorWorkspaceProps {
   physicalConfirmed: boolean;
   tapCapture: TapCaptureResult | null;
   photoChecks: ClientPhotoCheck[];
+  visualRejection?: VisualAlignmentResult | null;
   maxPhotos: number;
   recording: boolean;
   recordingSecondsLeft: number | null;
@@ -143,6 +147,7 @@ export function InspectorWorkspace({
   physicalConfirmed,
   tapCapture,
   photoChecks,
+  visualRejection = null,
   maxPhotos,
   recording,
   recordingSecondsLeft,
@@ -909,24 +914,38 @@ export function InspectorWorkspace({
                   const allRequiredDone = missingEvidence.length === 0;
                   const hasRejectedPhoto = photoChecks.some((p) => !p.isAcceptable);
                   const defs = protocols?.normative_checks?.[activeCtrl.step_code] ?? [];
-                  const blocker = measurementBlocker(evaluateStep(defs, normativeInputs));
-                  const pendingCapture = photoChecks.some(p => p.reviewPending);
-                  const pendingEvidence = pendingCapture || (!acceptablePhotos.length &&
-                    Object.keys(activeCtrl.evidence_urls ?? {}).some(k => k.startsWith("PENDING_PHOTO_")));
+                  const blocker = measurementBlocker(evaluateStep(defs, normativeInputs), activeCtrl.required_evidence.includes("PHOTO"));
+                  const bedroom = activeCtrl.step_code === BEDROOM_STEP;
+                  const visualElements = bedroomGuideElements(activeCtrl.step_code, photoChecks);
+                  const pendingCapture = photoChecks.some(
+                    (p) => p.reviewPending && p.visualValidationStatus !== "pending_sync"
+                  );
+                  const hasOfflineSyncPhoto = photoChecks.some(
+                    (p) => p.visualValidationStatus === "pending_sync"
+                  );
+                  const requiresRecapturePending =
+                    acceptablePhotos.length === 0 &&
+                    (Boolean(activeCtrl.requires_recapture) ||
+                      Object.keys(activeCtrl.evidence_urls ?? {}).some((k) =>
+                        k.startsWith("PENDING_PHOTO_")
+                      ));
+                  const pendingEvidence = pendingCapture || requiresRecapturePending;
                   const canMarkOk = !pendingEvidence && allRequiredDone && !hasRejectedPhoto && !recording && !blocker;
                   const okHint = recording
                     ? "Espera a que termine la grabación del golpe."
-                    : pendingEvidence
-                      ? "Foto pendiente de revisión. Repite la toma para marcar Está bien."
-                      : hasRejectedPhoto
-                        ? "Una foto salió movida. Repítela o quítala."
-                        : missingEvidence.includes("PHOTO") && missingEvidence.includes("AUDIO_TAP")
-                          ? "Falta grabar el golpe y tomar la foto."
-                          : missingEvidence.includes("PHOTO")
-                            ? "Falta tomar la foto."
-                            : missingEvidence.includes("AUDIO_TAP")
-                              ? "Falta grabar el golpe."
-                              : blocker;
+                    : activeCtrl.requires_recapture && acceptablePhotos.length === 0
+                      ? "La foto anterior fue rechazada. Toma una nueva foto guiándote por la Guía Visual."
+                      : pendingEvidence
+                        ? "Foto pendiente de revisión. Repite la toma para marcar Está bien."
+                        : hasRejectedPhoto
+                          ? "Una foto salió movida. Repítela o quítala."
+                          : missingEvidence.includes("PHOTO") && missingEvidence.includes("AUDIO_TAP")
+                            ? "Falta grabar el golpe y tomar la foto."
+                            : missingEvidence.includes("PHOTO")
+                              ? "Falta tomar la foto."
+                              : missingEvidence.includes("AUDIO_TAP")
+                                ? "Falta grabar el golpe."
+                                : blocker;
                   let proactive: {
                     kind: "warn" | "info" | "ok";
                     text: string;
@@ -948,6 +967,11 @@ export function InspectorWorkspace({
                     proactive = {
                       kind: "info",
                       text: tapCapture.message,
+                    };
+                  } else if (hasOfflineSyncPhoto && canMarkOk) {
+                    proactive = {
+                      kind: "info",
+                      text: "Foto guardada localmente (pending_sync). Se verificará al recuperar conexión.",
                     };
                   } else if (canMarkOk) {
                     proactive = {
@@ -1005,34 +1029,17 @@ export function InspectorWorkspace({
                       </div>
 
                       {defs.length > 0 && (
-                        <details className="norm-optional ag-norm-disclosure">
-                          <summary className="ag-norm-summary">
-                            <span>
-                              {blocker ? "Verificación normativa y tramos" : "Criterios normativos y tramos"}
-                            </span>
-                            <span
-                              className={`badge ${
-                                blocker
-                                  ? "warn"
-                                  : defs.some((d) => d.measures.length > 0)
-                                    ? "ok"
-                                    : "neutral"
-                              }`}
-                            >
-                              {blocker
-                                ? "Por completar"
-                                : defs.some((d) => d.measures.length > 0)
-                                  ? "Listo"
-                                  : "Referencia"}
-                            </span>
-                          </summary>
-                          <NormativeCheckPanel
-                            defs={defs}
-                            inputs={normativeInputs}
-                            notice={protocols?.normative_exam?.notice ?? null}
-                            onChange={onNormativeInputsChange}
-                          />
-                        </details>
+                        <NormativeCheckPanel
+                          key={activeCtrl.instance_id}
+                          defs={defs}
+                          inputs={normativeInputs}
+                          notice={protocols?.normative_exam?.notice ?? null}
+                          onChange={onNormativeInputsChange}
+                          bedroom={bedroom}
+                          visualElements={visualElements}
+                          requiresPhoto={activeCtrl.required_evidence.includes("PHOTO")}
+                          inspectionConfirmed={activeCtrl.control_state === "CONFORMANT" && !!activeCtrl.normative_checks?.length}
+                        />
                       )}
 
                       <div className="ag-task-surface">
@@ -1142,6 +1149,25 @@ export function InspectorWorkspace({
                         )}
 
                         <div>
+                          {visualRejection && (
+                            <div
+                              className="banner danger"
+                              role="alert"
+                              aria-live="assertive"
+                              style={{ marginBottom: 10 }}
+                            >
+                              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                              <div>
+                                <strong>Foto rechazada:</strong>{" "}
+                                {formatVisualRejectionAlert(visualRejection, activeCtrl.title)}
+                                {visualRejection.retry_guidance && (
+                                  <div style={{ marginTop: 4, fontSize: "0.86rem" }}>
+                                    {visualRejection.retry_guidance}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
                           <input
                             id="inp-step-photo"
                             type="file"
@@ -1187,12 +1213,21 @@ export function InspectorWorkspace({
                                         ×
                                       </button>
                                     </div>
+                                    {!p.reviewPending && !!p.visibleElements?.length && (
+                                      <span className="photo-element-label">{p.visibleElements.map(element => VISIBLE_ELEMENT_LABELS[element]).join(", ")}</span>
+                                    )}
                                     <div
                                       className={`photo-telemetry-bar ${p.isAcceptable && !p.reviewPending ? "ok" : "warn"}`}
                                       aria-live="polite"
                                     >
                                       {p.isAcceptable ? (
-                                        <strong>{p.reviewPending ? "Pendiente de revisión" : "Foto lista"}</strong>
+                                        <strong>
+                                          {p.visualValidationStatus === "pending_sync"
+                                            ? "Pendiente de sincronización"
+                                            : p.reviewPending
+                                              ? "Pendiente de revisión"
+                                              : "Foto lista"}
+                                        </strong>
                                       ) : (
                                         <>
                                           <span>{formatPhotoIssues(p.issues)}</span>
@@ -1216,7 +1251,13 @@ export function InspectorWorkspace({
                       </div>
 
                       </div>
-                      {visualGuide && <VisualGuideCard key={visualGuide.id} guide={visualGuide} />}
+                      {visualGuide && (
+                        <VisualGuideCard
+                          key={visualGuide.id}
+                          guide={visualGuide}
+                          highlighted={Boolean(visualRejection || (activeCtrl.requires_recapture && acceptablePhotos.length === 0))}
+                        />
+                      )}
 
                       <div className="task-decision-section">
                       <div className="ag-task-surface">

@@ -123,6 +123,26 @@ def test_headers_docs_and_request_limits(tmp_path, monkeypatch):
     assert "sensitive-marker" not in invalid.text
 
 
+def test_inference_health_only_exposes_status(monkeypatch):
+    from scripts import inference_node
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(inference_node, "OLLAMA_URL", "http://private-inference:11434")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"models": [{"name": "private-model"}]}))))
+    with TestClient(inference_node.app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok"}
+        monkeypatch.setattr(inference_node, "NODE_TOKEN_REQUIRED", True)
+        monkeypatch.setattr(inference_node, "NODE_TOKEN", "")
+        payload = {"messages": [{"role": "user", "content": "prueba"}]}
+        assert client.post("/chat", json=payload).status_code == 503
+        monkeypatch.setattr(inference_node, "NODE_TOKEN", "test-token")
+        assert client.post("/chat", json=payload).status_code == 401
+        assert client.post("/chat", json=payload, headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
 @pytest.mark.parametrize("unsafe", [
     "Presuriza la instalación sanitaria.",
     "Abre el tablero energizado.",

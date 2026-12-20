@@ -26,8 +26,10 @@ import {
 } from "./lib/idb";
 import { formatEvidenceKind, formatPhotoIssues } from "./lib/labels";
 import { processAndCheckPhoto, type ClientPhotoCheck } from "./lib/photoCheck";
+import { parseVisualAlignmentResponse, formatVisualRejectionAlert, type VisualAlignmentResult } from "./lib/visualGate";
+import { reviewElements, VISIBLE_ELEMENT_LABELS } from "./lib/bedroomVisualGuide";
 import { speakSpanish, stopSpeaking } from "./lib/voice";
-import { evaluateStep, measurementBlocker, serializeInputs } from "./lib/normativeCheck";
+import { evaluateStep, measurementBlocker, restoreNormativeInputs, serializeInputs } from "./lib/normativeCheck";
 import type {
   NormativeInputs,
   ControlInstance,
@@ -40,7 +42,11 @@ import type {
   SiteAssignment,
 } from "./types";
 
-import type { Identity } from "./AccessGate";
+import {
+  canUserSwitchRole,
+  initialAppRole,
+  type Identity,
+} from "./lib/accessUi";
 import { demoStorageKey } from "./lib/demoStorage";
 // Ruta de la demo: los 4 recintos del DEPTO-302 vienen marcados; el inspector solo quita lo que no corresponde.
 const DEMO_ROOMS = ["BANO_PRINCIPAL", "COCINA", "TABLERO_ELECTRICO", "DORMITORIO_ESTAR"];
@@ -71,11 +77,14 @@ export default function App({
 }) {
   const DEFAULT_SITE_ID = identity.site_id;
   const roleKey = demoStorageKey(identity, "aguila_role_v1");
-  const [role, setRole] = useState<AppRole | null>(() => identity.development
-    ? readSavedRole(roleKey)
-    : identity.role === "INSPECTOR" ? "inspector" : "manager");
-  selectOfflineStore(demoStorageKey(identity,
-    identity.development ? "" : [identity.site_id, identity.actor_id, role].join(":")));
+  const allowRoleSwitch = canUserSwitchRole(identity);
+  const [role, setRole] = useState<AppRole | null>(() =>
+    initialAppRole(identity, readSavedRole(roleKey))
+  );
+  const storeScope = identity.development
+    ? ""
+    : [identity.site_id, identity.actor_id, role ?? "inspector"].join(":");
+  selectOfflineStore(demoStorageKey(identity, storeScope));
   const [online, setOnline] = useState<boolean>(navigator.onLine);
   const [protocols, setProtocols] = useState<ProtocolsPayload | null>(null);
   const [assignment, setAssignment] = useState<SiteAssignment | null>(null);
@@ -103,10 +112,11 @@ export default function App({
   const [physicalConfirmed, setPhysicalConfirmed] = useState(false);
   const [tapCapture, setTapCapture] = useState<TapCaptureResult | null>(null);
   const [photoChecks, setPhotoChecks] = useState<ClientPhotoCheck[]>([]);
-  const [normativeInputs, setNormativeInputs] = useState<NormativeInputs>({});
+  const [normativeDrafts, setNormativeDrafts] = useState<Record<string, NormativeInputs>>({});
   const [recording, setRecording] = useState(false);
   const [recordingSecondsLeft, setRecordingSecondsLeft] = useState<number | null>(null);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [visualRejections, setVisualRejections] = useState<Record<string, VisualAlignmentResult>>({});
   const syncingRef = useRef(false);
   const syncAgainRef = useRef(false);
   const retryTimerRef = useRef<number | undefined>(undefined);
@@ -139,7 +149,6 @@ export default function App({
     setInspectorText("");
     setReasonText("");
     setPhysicalConfirmed(false);
-    setNormativeInputs({});
   }
 
   function handleSelectRole(nextRole: AppRole) {
@@ -274,11 +283,32 @@ export default function App({
             if (!r.ok) {
               const errBody = await r.json().catch(() => ({}));
               status = r.status;
-              throw new Error(errBody.agent_message || errBody.detail || `HTTP ${r.status}`);
+              if (r.status === 422 && op.instance_id) {
+                const parsedRejection = parseVisualAlignmentResponse(422, errBody);
+                if (parsedRejection) {
+                  const iid = op.instance_id;
+                  setVisualRejections((prev) => ({ ...prev, [iid]: parsedRejection }));
+                }
+              }
+              throw new Error(errBody.rejection_reason || errBody.agent_message || errBody.detail || `HTTP ${r.status}`);
             }
             const evaluation = await r.json().catch(() => ({}));
+            if (evaluation.control?.requires_recapture && evaluation.control?.visual_rejection && op.instance_id) {
+              const iid = op.instance_id;
+              const rej = evaluation.control.visual_rejection as VisualAlignmentResult;
+              setVisualRejections((prev) => ({ ...prev, [iid]: rej }));
+              reviewMessage = formatVisualRejectionAlert(rej, evaluation.control.title);
+            } else if (op.instance_id && evaluation.control?.visual_validation_status === "aligned") {
+              const iid = op.instance_id;
+              setVisualRejections((prev) => {
+                if (!prev[iid]) return prev;
+                const copy = { ...prev };
+                delete copy[iid];
+                return copy;
+              });
+            }
             if (evaluation.control?.control_state === "INCOMPLETE" && evaluation.agent_message) {
-              reviewMessage = evaluation.agent_message;
+              reviewMessage ||= evaluation.agent_message;
             } else if (evaluation.control?.control_state === "OBSERVED" && evaluation.visual_assessment) {
               const visual = evaluation.visual_assessment;
               const label = visual.source === "LIVE_VLM" ? "Revisión visual" : "Sin análisis visual";
@@ -530,6 +560,7 @@ export default function App({
       return;
     }
     resetCaptureDraft();
+    setNormativeDrafts({});
     setSelectedInstanceId(null);
     setSession(snap);
     setOps(await listOps());
@@ -605,6 +636,15 @@ export default function App({
     return visitControl(session.controls, selectedInstanceId);
   }, [session, selectedInstanceId]);
 
+  const normativeInputs = activeCtrl
+    ? normativeDrafts[activeCtrl.instance_id] ?? restoreNormativeInputs(activeCtrl.normative_checks ?? [])
+    : {};
+
+  function setNormativeInputs(next: NormativeInputs) {
+    if (!activeCtrl) return;
+    setNormativeDrafts(prev => ({ ...prev, [activeCtrl.instance_id]: next }));
+  }
+
   const submitting = useRef(false);
   async function submitControlAction(outcome: Parameters<typeof saveControlAction>[0]) {
     if (submitting.current) return;
@@ -623,11 +663,25 @@ export default function App({
     const ctrl = activeCtrl;
     const provided = new Set(ctrl.provided_evidence);
     const acceptablePhotos = photoChecks.filter((p) => p.isAcceptable);
+    const hasOfflinePendingSync = acceptablePhotos.some(
+      (p) => p.visualValidationStatus === "pending_sync"
+    );
+    const hasOnlineUnverified = acceptablePhotos.some(
+      (p) => p.reviewPending && p.visualValidationStatus !== "pending_sync"
+    );
+    const serverRequiresRecapture =
+      !acceptablePhotos.length &&
+      (Boolean(ctrl.requires_recapture) ||
+        Object.keys(ctrl.evidence_urls ?? {}).some((k) => k.startsWith("PENDING_PHOTO_")));
     if (tapCapture) provided.add("AUDIO_TAP");
-    if (acceptablePhotos.some(p => !p.reviewPending)) provided.add("PHOTO");
-    if (outcome === "CONFORMANT" && (acceptablePhotos.some(p => p.reviewPending) ||
-      (!acceptablePhotos.length && Object.keys(ctrl.evidence_urls ?? {}).some(k => k.startsWith("PENDING_PHOTO_"))))) {
-      setBanner({kind: "warn", text: "Hay una foto pendiente de revisión. Repite la toma antes de marcar Está bien."});
+    if (acceptablePhotos.some((p) => !p.reviewPending || p.visualValidationStatus === "pending_sync")) {
+      provided.add("PHOTO");
+    }
+    if (outcome === "CONFORMANT" && (hasOnlineUnverified || serverRequiresRecapture)) {
+      setBanner({
+        kind: "warn",
+        text: "Hay una foto rechazada o pendiente de revisión. Repite la toma antes de marcar Está bien.",
+      });
       return;
     }
     // Tocar "Está bien" es la confirmación humana de la revisión: no hay casilla aparte.
@@ -686,8 +740,15 @@ export default function App({
     const awaitingSync = effective === "CONFORMANT";
     if (awaitingSync) {
       effective = "INCOMPLETE";
-      msg = "Revisión personal guardada. El control queda pendiente de validación al sincronizar.";
+      msg = hasOfflinePendingSync
+        ? "Foto guardada en este equipo (pending_sync). Se verificará al sincronizar."
+        : "Revisión personal guardada. El control queda pendiente de validación al sincronizar.";
     }
+    const localVisualStatus = hasOfflinePendingSync
+      ? "pending_sync"
+      : acceptablePhotos.some((p) => p.visualValidationStatus === "aligned")
+        ? "aligned"
+        : ctrl.visual_validation_status;
     const updatedControls = session.controls.map((c) =>
       c.instance_id === ctrl.instance_id
         ? {
@@ -698,6 +759,8 @@ export default function App({
               outcome === "NOT_APPLICABLE" ? reasonText.trim() : c.na_reason,
             control_state: effective,
             provided_evidence: Array.from(provided),
+            visual_validation_status: localVisualStatus,
+            requires_recapture: acceptablePhotos.length > 0 ? false : c.requires_recapture,
             deferred_reason:
               outcome === "DEFERRED"
                 ? reasonText.trim() || "Postergado por inspector."
@@ -731,6 +794,8 @@ export default function App({
         actor_id: session.session.inspector_id,
         captured_at_local: nowIso,
         physical_confirmed: attested,
+        offline_sync: !navigator.onLine || hasOfflinePendingSync,
+        ...(acceptablePhotos[0]?.sha256 ? { photo_sha256: acceptablePhotos[0].sha256 } : {}),
         ...(normativeInputsJson ? { normative_inputs: normativeInputsJson } : {}),
         ...(tapCapture ? {
           local_comparison: tapCapture.comparison ?? "NO_REFERENCE",
@@ -751,6 +816,14 @@ export default function App({
     }
 
     setSession(updatedSnap);
+    if (outcome !== "DEFERRED") {
+      setNormativeDrafts(prev => {
+        if (!(ctrl.instance_id in prev)) return prev;
+        const next = { ...prev };
+        delete next[ctrl.instance_id];
+        return next;
+      });
+    }
     // El golpe ya quedó en la cola de envío: el borrador local ya no hace falta.
     if (tapCapture) await clearTapDraft(ctrl.instance_id).catch(() => undefined);
     setSelectedInstanceId(null);
@@ -912,18 +985,53 @@ export default function App({
                 `/api/v1/sessions/${session.session.session_id}/controls/${activeCtrl.instance_id}/photo-review`,
                 { method: "POST", body: fd, signal: AbortSignal.timeout(45000) }
               );
-              const review = response.ok ? await response.json() : null;
-              if (review?.verdict === "UNCERTAIN") {
+              const review = await response.json().catch(() => null);
+              check.visibleElements = reviewElements(review);
+              const parsedRejection = parseVisualAlignmentResponse(
+                response.status,
+                review,
+                activeCtrl.title
+              );
+              if (
+                response.status === 422 ||
+                (parsedRejection &&
+                  ["WRONG_OBJECT", "QUALITY"].includes(parsedRejection.verdict ?? ""))
+              ) {
+                const rejectionObj =
+                  parsedRejection ??
+                  parseVisualAlignmentResponse(422, null, activeCtrl.title)!;
+                setVisualRejections((prev) => ({
+                  ...prev,
+                  [activeCtrl.instance_id]: rejectionObj,
+                }));
+                rejection = formatVisualRejectionAlert(rejectionObj, activeCtrl.title);
+              } else if (
+                !response.ok ||
+                review?.verdict === "UNCERTAIN" ||
+                review?.verdict === "UNAVAILABLE"
+              ) {
                 check.reviewPending = true;
-              } else if (["WRONG_OBJECT", "QUALITY"].includes(review?.verdict)) {
-                rejection = review.message;
-              } else if (review?.verdict !== "MATCH" && review?.verdict !== "OFF") {
+                check.visualValidationStatus = "pending_visual_verification";
+                check.reviewMessage = typeof review?.message === "string" ? review.message : undefined;
                 pendingReview = true;
+              } else {
+                check.reviewPending = false;
+                check.visualValidationStatus = "aligned";
+                setVisualRejections((prev) => {
+                  if (!prev[activeCtrl.instance_id]) return prev;
+                  const next = { ...prev };
+                  delete next[activeCtrl.instance_id];
+                  return next;
+                });
               }
             } catch {
+              check.reviewPending = true;
+              check.visualValidationStatus = "pending_visual_verification";
               pendingReview = true;
             }
           } else {
+            check.reviewPending = true;
+            check.visualValidationStatus = "pending_sync";
             pendingReview = true;
           }
         }
@@ -942,9 +1050,12 @@ export default function App({
       setPhotoChecks((prev) => [...prev, ...processed].slice(0, MAX_PHOTOS_PER_CONTROL));
       const bad = processed.find((p) => !p.isAcceptable);
       if (rejected.length) {
-        setBanner({kind: "warn", text: `${rejected.length} foto(s) sin adjuntar. ${rejected[0]}`});
+        setBanner({kind: "warn", text: rejected[0]});
+      } else if (processed.some(p => p.visualValidationStatus === "pending_sync")) {
+        setBanner({kind: "info", text: "Foto guardada localmente (pending_sync). Se verificará automáticamente al recuperar conexión."});
       } else if (processed.some(p => p.reviewPending)) {
-        setBanner({kind: "warn", text: "Foto conservada para revisión. Repite la toma o guarda el control pendiente."});
+        const pending = processed.find(p => p.reviewPending);
+        setBanner({kind: "warn", text: pending?.reviewMessage ?? "Foto conservada para revisión. Repite la toma o guarda el control pendiente."});
       } else if (pendingReview && !bad) {
         setBanner({kind: "warn", text: "Foto pendiente de verificación al sincronizar."});
       } else if (bad) {
@@ -954,9 +1065,11 @@ export default function App({
         });
       } else {
         const last = processed[processed.length - 1];
+        const elements = [...new Set(processed.flatMap(photo => photo.visibleElements ?? []))];
+        const identified = elements.length ? ` · ${elements.map(element => VISIBLE_ELEMENT_LABELS[element]).join(", ")}. Revisa los criterios sugeridos.` : "";
         setBanner({
           kind: "ok",
-          text: `${processed.length > 1 ? `${processed.length} fotos listas` : "Foto lista"} (${Math.round(last.sizeBytes / 1024)} KB · buena nitidez).`,
+          text: `${processed.length > 1 ? `${processed.length} fotos listas` : "Foto lista"} (${Math.round(last.sizeBytes / 1024)} KB · buena nitidez)${identified || "."}`,
         });
       }
     } catch {
@@ -992,7 +1105,16 @@ export default function App({
         method: "POST",
         body: fd,
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const errBody = await r.json().catch(() => null);
+        const parsed = parseVisualAlignmentResponse(r.status, errBody);
+        if (parsed) {
+          setBanner({ kind: "warn", text: `${parsed.rejection_reason} ${parsed.retry_guidance}` });
+          loadInbox();
+          return;
+        }
+        throw new Error(`HTTP ${r.status}`);
+      }
       setBanner({
         kind: "info",
         text: "Foto posterior guardada. Falta tu validación humana para cerrar el hallazgo.",
@@ -1066,7 +1188,15 @@ export default function App({
           rationale,
         }),
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const errBody = await r.json().catch(() => null);
+        const msg =
+          typeof errBody?.detail === "string"
+            ? errBody.detail
+            : `HTTP ${r.status}`;
+        setBanner({ kind: "danger", text: msg });
+        return false;
+      }
       setBanner({
         kind: "ok",
         text:
@@ -1103,7 +1233,7 @@ export default function App({
       if (res.outcome === "PROVIDER_ACCEPTED") {
         setBanner({
           kind: "ok",
-          text: `Informe enviado a Telegram (tarjeta, resumen e informe adjunto).`,
+          text: `Tarjeta de inspección enviada a Telegram. El informe completo sigue disponible en Águila.`,
         });
       } else {
         setBanner({
@@ -1198,7 +1328,11 @@ export default function App({
         role={role}
         online={online}
         pendingOpsCount={pendingOpsCount}
-        onChangeRole={identity.development ? handleClearRole : onLogout}
+        demoMode={Boolean(identity.demo)}
+        canSwitchRole={allowRoleSwitch}
+        development={Boolean(identity.development)}
+        onChangeRole={allowRoleSwitch ? handleClearRole : onLogout}
+        onLogout={onLogout}
         onSyncQueue={syncOutbox}
       />
 
@@ -1252,6 +1386,7 @@ export default function App({
             physicalConfirmed={physicalConfirmed}
             tapCapture={tapCapture}
             photoChecks={photoChecks}
+            visualRejection={activeCtrl ? (visualRejections[activeCtrl.instance_id] ?? activeCtrl.visual_rejection ?? null) : null}
             maxPhotos={MAX_PHOTOS_PER_CONTROL}
             recording={recording}
             recordingSecondsLeft={recordingSecondsLeft}
@@ -1269,6 +1404,7 @@ export default function App({
             onStartSession={startSession}
             onClearSession={() => {
               resetCaptureDraft();
+              setNormativeDrafts({});
               setSelectedInstanceId(null);
               setSession(null);
             }}

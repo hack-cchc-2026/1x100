@@ -45,7 +45,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
               className="landing-nav-cta"
               onClick={onStartDemo}
             >
-              Iniciar Demo
+              Iniciar
             </button>
           </div>
         </div>
@@ -73,7 +73,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
                   className="landing-btn-primary"
                   onClick={onStartDemo}
                 >
-                  Abrir /app ahora
+                  Iniciar
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
                 <a href="#flujo" className="landing-btn-secondary">
@@ -315,7 +315,7 @@ export function LandingPage({ onStartDemo }: LandingPageProps) {
               className="landing-btn-basalt"
               onClick={onStartDemo}
             >
-              Iniciar Demo
+              Iniciar
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </div>

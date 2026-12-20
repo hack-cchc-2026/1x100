@@ -8,7 +8,9 @@ services:
       - .env
     volumes:
       - aguila_v2_data:/app/data
+      - aguila_azure_auth:/home/aguila/.azure
     restart: unless-stopped
 
 volumes:
   aguila_v2_data:
+  aguila_azure_auth:

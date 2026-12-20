@@ -11,6 +11,7 @@ import {
   buildSpecialtyBarRows,
   buildUnitTracker,
 } from "../lib/analyticsLayout";
+import { hitlCloseBlockers } from "../lib/visualGate";
 import {
   AlertTriangle,
   BarChart3,
@@ -926,6 +927,17 @@ export function ManagerWorkspace({
                             >
                               {formatReviewStatus(obs.review_status)}
                             </span>
+                            {(obs.requires_recapture ||
+                              obs.visual_validation_status === "rejected_evidence") && (
+                              <span className="badge danger">
+                                Requiere recaptura visual
+                              </span>
+                            )}
+                            {obs.visual_validation_status === "pending_visual_verification" && (
+                              <span className="badge warn">
+                                Verificación visual pendiente
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1672,7 +1684,12 @@ export function ManagerWorkspace({
         </>
       )}
 
-      {pendingDecision && (
+      {pendingDecision && (() => {
+        const modalCloseBlockers =
+          pendingDecision.decision === "APPROVE_CLOSE"
+            ? hitlCloseBlockers(pendingDecision.obs)
+            : [];
+        return (
         <div
           className="modal-backdrop no-print"
           role="dialog"
@@ -1699,19 +1716,17 @@ export function ManagerWorkspace({
               )}
             </p>
 
-            {pendingDecision.decision === "APPROVE_CLOSE" &&
-              !isImageUrl(pendingDecision.obs.evidence_after_url) && (
-                <div className="banner warn">
-                  <AlertTriangle
-                    size={18}
-                    style={{ flexShrink: 0, marginTop: 2 }}
-                  />
-                  <span>
-                    Este hallazgo aún no tiene foto posterior de reparación.
-                    Asegúrate de haber verificado físicamente el arreglo.
-                  </span>
-                </div>
-              )}
+            {modalCloseBlockers.length > 0 && (
+              <div className="banner danger" role="alert">
+                <AlertTriangle
+                  size={18}
+                  style={{ flexShrink: 0, marginTop: 2 }}
+                />
+                <span>
+                  Cierre HITL bloqueado: {modalCloseBlockers.join(" ")}
+                </span>
+              </div>
+            )}
 
             <div className="field">
               <label htmlFor="modal-review-note">
@@ -1747,7 +1762,7 @@ export function ManagerWorkspace({
                     ? "btn-ok"
                     : "btn-danger"
                 }`}
-                disabled={submitting}
+                disabled={submitting || modalCloseBlockers.length > 0}
                 onClick={confirmHumanDecision}
               >
                 {pendingDecision.decision === "APPROVE_CLOSE"
@@ -1757,7 +1772,8 @@ export function ManagerWorkspace({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <nav className="bottom-nav no-print" aria-label="Navegación Encargado de Obra">
         <div className="bottom-nav-inner">

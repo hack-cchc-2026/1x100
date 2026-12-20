@@ -12,8 +12,9 @@ test("precarga la importación diferida del lector y el worker con Vary: Origin"
     self: {location:{origin}, skipWaiting(){}, addEventListener(name,fn){handlers[name] = fn;}},
     URL,
     caches:{
-      open:async()=>({addAll:async urls=>urls.forEach(url=>files.add(url)),match:async()=> new Response(html)}),
-      match:async(req,options)=>files.has(new URL(req.url).pathname) && options?.ignoreVary && "local"
+      open:async()=>({addAll:async urls=>urls.forEach(url=>files.add(url)),
+        match:async(req,options)=> typeof req === "string" ? new Response(html) :
+          files.has(new URL(req.url).pathname) && options?.ignoreVary && "local"})
     },
     fetch:async()=>{throw new Error("sin conexión");}
   });

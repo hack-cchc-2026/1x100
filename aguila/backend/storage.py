@@ -655,6 +655,35 @@ class AguilaV2Storage:
                 ).fetchall()
         return [InspectionReportVersion.model_validate_json(r["payload_json"]) for r in rows]
 
+    def get_report(self, report_id: str) -> InspectionReportVersion | None:
+        """Obtiene una versión específica de informe por ID."""
+        with self._connect(read_only=True) as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM inspection_reports WHERE report_id = ?",
+                (report_id,),
+            ).fetchone()
+        return InspectionReportVersion.model_validate_json(row["payload_json"]) if row else None
+
+    def update_report_delivery(
+        self, report_id: str, delivery_status: DeliveryStatus
+    ) -> InspectionReportVersion | None:
+        """Actualiza el estado de entrega de un informe versionado existente."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM inspection_reports WHERE report_id = ?",
+                (report_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            updated = InspectionReportVersion.model_validate_json(row["payload_json"]).model_copy(
+                update={"delivery_status": delivery_status}
+            )
+            conn.execute(
+                "UPDATE inspection_reports SET payload_json = ? WHERE report_id = ?",
+                (updated.model_dump_json(), report_id),
+            )
+            return updated
+
     # --- Observaciones e inspecciones existentes ---
 
     def record_unit_inspection(

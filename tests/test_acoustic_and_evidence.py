@@ -41,14 +41,14 @@ def _make_sharp_image_bytes() -> bytes:
             color = (30, 30, 30) if ((x + y) // 16) % 2 == 0 else (230, 230, 230)
             draw.rectangle([x, y, x + 16, y + 16], fill=color)
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="JPEG")
     return buf.getvalue()
 
 
 def _make_flat_blurry_image_bytes() -> bytes:
     img = Image.new("RGB", (320, 240), (120, 120, 120))
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="JPEG")
     return buf.getvalue()
 
 

@@ -22,6 +22,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from aguila.domain.models import InspectionStepDefinition, ObservationRecord
+from aguila.backend.agent import restricted_remote_reply
 from aguila.domain.remediation import (
     RemediationPlan,
     RemediationPlanner,
@@ -58,7 +59,9 @@ class _PlanText(BaseModel):
 def _clean(text: str, limit: int = 320) -> str | None:
     """Acepta texto del modelo solo si no trae montos ni formato raro."""
     value = re.sub(r"\s{2,}", " ", (text or "").strip())
-    if not value or _MONEY_RE.search(value) or "{" in value:
+    if (not value or _MONEY_RE.search(value) or "{" in value
+            or restricted_remote_reply(value)
+            or re.search(r"\b(?:F30[- ]?1|retenci[oó]n|aprobar\w*\s+(?:el )?estado de pago)\b", value, re.IGNORECASE)):
         return None
     return value[:limit]
 
@@ -190,5 +193,5 @@ class RemediationAgentService:
             data = json.loads(content) if isinstance(content, str) else content
             return schema.model_validate(data)
         except (httpx.HTTPError, ValueError, TypeError) as exc:
-            logger.info("remediation_chat fallback: %s", exc)
+            logger.info("remediation_chat fallback: %s", type(exc).__name__)
             return None

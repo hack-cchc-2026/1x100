@@ -26,21 +26,27 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from aguila.backend.security import SecurityMiddleware, read_upload, read_photo, MAX_AUDIO_BYTES
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from aguila.backend.access import install_access
 
 from aguila.backend.agent import ConversationalAgentService
+from aguila.backend.dashboard import build_manager_dashboard
 from aguila.backend.visual_evidence import VisualEvidenceService, check_chat_photo, clean_image, unavailable
 from aguila.domain.visual_policy import normative_blockers
 from aguila.backend.remediation_agent import RemediationAgentService
 from aguila.backend.notifier import (
     NotificationChannel,
+    NotificationResult,
     OutboxDispatcher,
     SimulatedTelegramChannel,
+    TelegramHttpChannel,
 )
 from aguila.backend.normativa import build_normativa_router
+from aguila.backend.report_renderer import RenderedReportBundle, build_report_bundle
 from aguila.backend.reporting import ReceptionReportBuilder
 from aguila.backend.storage import AguilaV2Storage
 from aguila.domain.acoustic import TAP_REPORT_NOTICE, analyze_ceramic_tap_wav, build_tap_check
@@ -125,6 +131,10 @@ class AppSettings:
     site_id: str = DEFAULT_SITE_ID
     db_engine: str = "sqlite"
     database_url: str = field(default="", repr=False)
+    telegram_dry_run: bool = True
+    telegram_bot_token: str = field(default="", repr=False)
+    telegram_chat_id: str = ""
+    public_url: str = ""
 
     @classmethod
     def from_env(cls) -> "AppSettings":
@@ -153,6 +163,10 @@ class AppSettings:
             offline_mode=os.getenv("AGUILA_OFFLINE_MODE", "true").lower() == "true",
             development=os.getenv("AGUILA_ENV") == "development",
             site_id=os.getenv("AGUILA_SITE_ID", DEFAULT_SITE_ID),
+            telegram_dry_run=os.getenv("TELEGRAM_DRY_RUN", "true").lower() == "true",
+            telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+            telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
+            public_url=os.getenv("AGUILA_PUBLIC_URL", "").strip().rstrip("/"),
         )
 
 
@@ -259,9 +273,23 @@ def create_app(
     if cfg.development and cfg.seed_on_startup:
         storage.seed_from_fixture(cfg.seed_fixture_path)
 
-    channel: NotificationChannel = notification_channel or SimulatedTelegramChannel(
-        mode="offline" if cfg.offline_mode else "ok"
-    )
+    if notification_channel is not None:
+        channel: NotificationChannel = notification_channel
+    elif (
+        not cfg.offline_mode
+        and not cfg.telegram_dry_run
+        and cfg.telegram_bot_token
+        and cfg.telegram_chat_id
+    ):
+        channel = TelegramHttpChannel(
+            bot_token=cfg.telegram_bot_token,
+            chat_id=cfg.telegram_chat_id,
+            dry_run=cfg.telegram_dry_run,
+            offline_mode=cfg.offline_mode,
+            public_url=cfg.public_url,
+        )
+    else:
+        channel = SimulatedTelegramChannel(mode="offline" if cfg.offline_mode else "ok")
     dispatcher = OutboxDispatcher(
         storage=storage,
         channel=channel,
@@ -300,7 +328,12 @@ def create_app(
     )
     hub = _WebSocketHub()
 
-    app = FastAPI(title="Águila 2.0 API Core (Rev. 3)", version="2.1.0")
+    app = FastAPI(
+        title="Águila 2.0 API Core (Rev. 3)", version="2.1.0", debug=False,
+        docs_url="/docs" if cfg.development else None,
+        redoc_url="/redoc" if cfg.development else None,
+        openapi_url="/openapi.json" if cfg.development else None,
+    )
     install_access(app, cfg.development, cfg.site_id)
 
     def trusted_role(request: Request, x_actor_role: str | None = Header(default=None)):
@@ -313,6 +346,21 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(SecurityMiddleware)
+
+    if not cfg.development:
+        @app.exception_handler(RequestValidationError)
+        async def validation_error(request: Request, exc: RequestValidationError):
+            return JSONResponse(status_code=422, content={"detail": [
+                {"loc": list(error["loc"]), "type": error["type"], "msg": "Dato inválido."}
+                for error in exc.errors()
+            ]})
+
+    def public_observation(payload: dict | None, request: Request) -> dict | None:
+        if payload is not None and not cfg.development and request.state.account["role"] == "INSPECTOR":
+            return {**payload, "remediation_decision": None}
+        return payload
+
     app.state.settings = cfg
     app.state.storage = storage
     app.state.dispatcher = dispatcher
@@ -322,15 +370,15 @@ def create_app(
 
     def _require_protocols() -> InspectionProtocolsConfig:
         if not proto_res.is_valid or protocols is None:
-            raise HTTPException(status_code=503, detail=f"Protocolos inválidos: {proto_res.errors}")
+            raise HTTPException(status_code=503, detail="Configuración de protocolos no disponible.")
         return protocols
 
     def _require_contracts() -> ContractsConfig:
         if not contracts_res.is_valid or contracts is None:
-            raise HTTPException(status_code=503, detail=f"Contratos inválidos: {contracts_res.errors}")
+            raise HTTPException(status_code=503, detail="Configuración de contratos no disponible.")
         return contracts
 
-    def _build_session_snapshot(session_id: str) -> dict[str, Any]:
+    def _build_session_snapshot(session_id: str, request: Request) -> dict[str, Any]:
         session = storage.get_session(session_id)
         if session is None:
             raise HTTPException(status_code=404, detail="Sesión no encontrada.")
@@ -349,15 +397,111 @@ def create_app(
             "next_control": next_ctrl.model_dump() if next_ctrl else None,
             "omitted_controls": omitted,
             "controls": [c.model_dump() for c in controls],
-            "observations": [o.model_dump() for o in observations],
+            "observations": [public_observation(o.model_dump(), request) for o in observations],
             "reports": [r.model_dump() for r in reports],
         }
+
+    def _telegram_status_summary() -> dict[str, Any]:
+        live_enabled = (
+            isinstance(channel, TelegramHttpChannel) and channel.is_enabled()
+        )
+        return {
+            "enabled": live_enabled,
+            "dry_run": cfg.telegram_dry_run,
+            "offline_mode": cfg.offline_mode,
+            "has_credentials": bool(cfg.telegram_bot_token and cfg.telegram_chat_id),
+            "mode_label": (
+                "Telegram conectado"
+                if live_enabled
+                else ("Modo offline local" if cfg.offline_mode else "Simulación local (dry-run)")
+            ),
+        }
+
+    def _build_report_bundle_for(report: InspectionReportVersion) -> RenderedReportBundle:
+        controls = storage.list_control_instances(report.session_id)
+        observations = storage.list_observations(session_id=report.session_id, include_seed=False)
+        assignment = storage.get_site_assignment(report.site_id)
+        site_name = (
+            assignment.site_name
+            if assignment
+            else (protocols.project_name if protocols else report.site_id)
+        )
+        unit_summaries = storage.list_unit_summaries(unit_filter=report.unit_id)
+        has_open_crit = any(
+            o.severity == "CRITICAL" and o.status != "VERIFIED_CLOSED"
+            for o in observations
+        )
+        handover = (
+            unit_summaries[0].handover_status
+            if unit_summaries and not has_open_crit
+            else ("BLOCKED_FOR_HANDOVER" if has_open_crit else "READY_FOR_HANDOVER")
+        )
+        return build_report_bundle(
+            report=report,
+            site_name=site_name,
+            protocols=protocols,
+            contracts=contracts,
+            controls=controls,
+            observations=observations,
+            handover_status=handover,
+            vault=vault,
+        )
+
+    async def _dispatch_report_via_channel(
+        report: InspectionReportVersion,
+        *,
+        force_send: bool = False,
+    ) -> tuple[InspectionReportVersion, NotificationResult | None]:
+        if isinstance(channel, SimulatedTelegramChannel):
+            if not force_send:
+                return report, None
+            bundle = _build_report_bundle_for(report)
+            res = channel.send_report(bundle)
+            return report, NotificationResult(
+                outcome="OFFLINE_LOCAL",
+                error="Telegram real deshabilitado (modo simulación / dry-run).",
+                latency_ms=res.latency_ms,
+            )
+
+        if isinstance(channel, TelegramHttpChannel) and not channel.is_enabled():
+            if not force_send:
+                return report, None
+            return report, NotificationResult(
+                outcome="OFFLINE_LOCAL",
+                error="Telegram real deshabilitado (revisa TELEGRAM_DRY_RUN, AGUILA_OFFLINE_MODE y credenciales).",
+            )
+
+        if not hasattr(channel, "send_report"):
+            return report, None
+        if not force_send and (cfg.offline_mode or report.recipient_warning is not None):
+            return report, None
+
+        bundle = _build_report_bundle_for(report)
+        res = await asyncio.to_thread(channel.send_report, bundle)  # type: ignore[attr-defined]
+        new_status: DeliveryStatus = report.delivery_status
+        if res.outcome == "PROVIDER_ACCEPTED":
+            new_status = "ALERT_SENT"
+        elif res.outcome == "TIMEOUT_UNCERTAIN":
+            new_status = "DELIVERY_UNCERTAIN"
+        elif res.outcome == "FAILED":
+            new_status = "DELIVERY_FAILED"
+        elif res.outcome == "OFFLINE_LOCAL":
+            new_status = "LOCAL_ONLY" if report.recipient_warning is None else "PENDING_RECIPIENT"
+
+        if new_status != report.delivery_status:
+            updated = storage.update_report_delivery(report.report_id, new_status)
+            if updated is not None:
+                report = updated
+        return report, res
 
     # --- Salud, protocolos y contratos ---
 
     @app.get("/api/v1/health")
     async def health() -> dict[str, Any]:
         ok = proto_res.is_valid and contracts_res.is_valid
+        if not cfg.development:
+            return {"status": "ok" if ok else "degraded", "version": "2.1.0"}
+        tg_state = _telegram_status_summary()
         return {
             "status": "ok" if ok else "degraded",
             "version": "2.1.0",
@@ -374,9 +518,19 @@ def create_app(
                 else None
             ),
             "obra_demo_error": obra_error,
-            "external_network": "OFFLINE" if dispatcher.offline_mode else "ONLINE_SIMULATED",
-            "vlm_mode": ("VISUAL_REMOTE_CONFIGURED" if visual_service.enabled and visual_service.url and visual_service.model
-                         else "VISUAL_REMOTE_UNAVAILABLE" if visual_service.enabled else "OFFLINE_DETERMINISTIC"),
+            "external_network": (
+                "ONLINE_TELEGRAM"
+                if tg_state["enabled"]
+                else ("OFFLINE" if dispatcher.offline_mode else "ONLINE_SIMULATED")
+            ),
+            "telegram_status": tg_state,
+            "vlm_mode": (
+                "VISUAL_REMOTE_CONFIGURED"
+                if visual_service.enabled and visual_service.url and visual_service.model
+                else "VISUAL_REMOTE_UNAVAILABLE"
+                if visual_service.enabled
+                else "OFFLINE_DETERMINISTIC"
+            ),
             "outbox_depth": storage.outbox_depth(),
         }
 
@@ -489,7 +643,7 @@ def create_app(
                     or existing.unit_id != unit_upper or existing.inspector_id != req.inspector_id
                     or existing.room_codes != selected_rooms):
                 raise HTTPException(409, "La visita ya tiene otro alcance confirmado.")
-            return JSONResponse(status_code=200, content=_build_session_snapshot(session_id))
+            return JSONResponse(status_code=200, content=_build_session_snapshot(session_id, request))
         if req.plan and req.plan.protocol_version != proto.protocol_version:
             raise HTTPException(409, "El protocolo cambió. Revisa el alcance antes de iniciar.")
 
@@ -536,7 +690,7 @@ def create_app(
             updated_at=now_iso,
         )
         storage.create_session_with_controls(session, controls)
-        return JSONResponse(status_code=201, content=_build_session_snapshot(session_id))
+        return JSONResponse(status_code=201, content=_build_session_snapshot(session_id, request))
 
     @app.get("/api/v1/sessions")
     async def list_sessions() -> dict[str, Any]:
@@ -549,22 +703,22 @@ def create_app(
         return {"count": len(items), "sessions": items}
 
     @app.get("/api/v1/sessions/{session_id}")
-    async def get_session_detail(session_id: str) -> dict[str, Any]:
-        return _build_session_snapshot(session_id)
+    async def get_session_detail(session_id: str, request: Request) -> dict[str, Any]:
+        return _build_session_snapshot(session_id, request)
 
     @app.post("/api/v1/sessions/{session_id}/pause")
-    async def pause_session(session_id: str) -> dict[str, Any]:
+    async def pause_session(session_id: str, request: Request) -> dict[str, Any]:
         updated = storage.update_session_status(session_id, "PAUSED")
         if updated is None:
             raise HTTPException(status_code=404, detail="Sesión no encontrada.")
-        return _build_session_snapshot(session_id)
+        return _build_session_snapshot(session_id, request)
 
     @app.post("/api/v1/sessions/{session_id}/resume")
-    async def resume_session(session_id: str) -> dict[str, Any]:
+    async def resume_session(session_id: str, request: Request) -> dict[str, Any]:
         updated = storage.update_session_status(session_id, "IN_PROGRESS")
         if updated is None:
             raise HTTPException(status_code=404, detail="Sesión no encontrada.")
-        return _build_session_snapshot(session_id)
+        return _build_session_snapshot(session_id, request)
 
     async def check_relevance(raw, inst, step, proto):
         if not visual_service.enabled:
@@ -591,7 +745,7 @@ def create_app(
         step = find_step(proto, inst.room_code, inst.step_code)
         if step is None:
             raise HTTPException(500, "Paso de protocolo inconsistente.")
-        return await check_relevance(await photo.read(max_snapshot + 1), inst, step, proto)
+        return await check_relevance(await read_photo(photo, max_snapshot), inst, step, proto)
 
     @app.post("/api/v1/sessions/{session_id}/controls/{instance_id}/evaluate")
     async def evaluate_control(
@@ -637,17 +791,17 @@ def create_app(
             # Se valida antes de tocar evidencia; el resultado final se calcula más abajo.
             evaluate_normative_step(normative_checks_cfg, normative_catalog, inst.step_code, rule_inputs)
         except ValueError as exc:
-            raise HTTPException(422, f"Entrecruce normativo inválido: {exc}") from exc
+            raise HTTPException(422, "Entrecruce normativo inválido.") from exc
 
-        audio_bytes = await audio.read() if audio is not None else b""
-        photo_bytes = await photo.read() if photo is not None else b""
+        audio_bytes = await read_upload(audio, MAX_AUDIO_BYTES) if audio is not None else b""
+        photo_bytes = await read_photo(photo, max_snapshot) if photo is not None else b""
         extra_photo_files = list(extra_photos or [])
         total_uploaded_photos = (1 if photo_bytes else 0) + len(extra_photo_files)
         if total_uploaded_photos > MAX_PHOTOS_PER_TURN:
             raise HTTPException(status_code=422, detail=f"Máximo {MAX_PHOTOS_PER_TURN} fotos por control.")
         extra_photo_bytes: list[bytes] = []
         for ef in extra_photo_files:
-            eb = await ef.read()
+            eb = await read_photo(ef, max_snapshot)
             if eb:
                 extra_photo_bytes.append(eb)
 
@@ -698,7 +852,8 @@ def create_app(
         if prev is not None:
             prev_hash, prev_resp = prev
             if prev_hash == content_sha256:
-                return JSONResponse(status_code=200, content={**prev_resp, "idempotent_replay": True})
+                return JSONResponse(status_code=200, content={**prev_resp, "idempotent_replay": True,
+                    "observation": public_observation(prev_resp.get("observation"), request)})
             raise HTTPException(
                 status_code=409,
                 detail="Conflicto de idempotencia: mismo op_id con contenido diferente.",
@@ -798,7 +953,7 @@ def create_app(
                     )
                     ai_indication["tap_decision"] = tap_decision
             except Exception as exc:  # noqa: BLE001 — validación explícita WAV
-                raise HTTPException(status_code=422, detail=f"Audio inválido: {exc}") from exc
+                raise HTTPException(status_code=422, detail="Audio inválido.") from exc
 
         if photo_bytes:
             try:
@@ -876,7 +1031,7 @@ def create_app(
             except HTTPException:
                 raise
             except Exception as exc:  # noqa: BLE001 — validación explícita foto
-                raise HTTPException(status_code=422, detail=f"Foto inválida: {exc}") from exc
+                raise HTTPException(status_code=422, detail="Foto inválida. Usa una captura JPEG válida.") from exc
 
         extra_valid_bytes: list[bytes] = []
         if extra_photo_bytes:
@@ -1141,7 +1296,7 @@ def create_app(
         )
         storage.record_control_attempt_and_update(attempt, updated_inst)
 
-        snapshot = _build_session_snapshot(session_id)
+        snapshot = _build_session_snapshot(session_id, request)
         response_payload = {
             "idempotent_replay": False,
             "agent_message": agent_message,
@@ -1151,7 +1306,7 @@ def create_app(
             "photo_quality": photo_quality_dict,
             "photo_reviews": photo_reviews,
             "control": updated_inst.model_dump(),
-            "observation": created_obs.model_dump() if created_obs else None,
+            "observation": public_observation(created_obs.model_dump(), request) if created_obs else None,
             "normative_checks": normative_results,
             "normative_exam": exam_envelope(checks_version) if normative_results else None,
             "visual_assessment": visual_assessment,
@@ -1290,8 +1445,68 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         if not created:
             return JSONResponse(status_code=200, content=report.model_dump())
+        if assignment is not None:
+            report, _ = await _dispatch_report_via_channel(report, force_send=False)
         await hub.broadcast({"type": "report.created", "report": report.model_dump()})
         return JSONResponse(status_code=201, content=report.model_dump())
+
+    @app.post("/api/v1/reports/{report_id}/send-telegram")
+    async def send_report_telegram(report_id: str) -> dict[str, Any]:
+        """Envía o reenvía un informe versionado al bot de Telegram configurado."""
+        report = storage.get_report(report_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail="Informe no encontrado.")
+        if not cfg.development and report.site_id != cfg.site_id:
+            raise HTTPException(status_code=403, detail="Obra no autorizada.")
+        updated_report, res = await _dispatch_report_via_channel(report, force_send=True)
+        await hub.broadcast({"type": "report.updated", "report": updated_report.model_dump()})
+        return {
+            "report_id": updated_report.report_id,
+            "delivery_status": updated_report.delivery_status,
+            "outcome": res.outcome if res else "OFFLINE_LOCAL",
+            "provider_message_id": res.provider_message_id if res else None,
+            "error": res.error if res else None,
+            "latency_ms": round(res.latency_ms, 1) if res else 0.0,
+            "sent_parts": list(res.sent_parts) if res else [],
+            "report": updated_report.model_dump(),
+        }
+
+    @app.get("/api/v1/reports/{report_id}/export")
+    async def export_report_html(
+        report_id: str,
+        download: bool = Query(default=False),
+    ) -> HTMLResponse:
+        """Devuelve el informe ejecutivo autocontenido en HTML (imprimible a PDF)."""
+        report = storage.get_report(report_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail="Informe no encontrado.")
+        if not cfg.development and report.site_id != cfg.site_id:
+            raise HTTPException(status_code=403, detail="Obra no autorizada.")
+        bundle = _build_report_bundle_for(report)
+        disp = "attachment" if download else "inline"
+        return HTMLResponse(
+            content=bundle.html_bytes.decode("utf-8"),
+            headers={"Content-Disposition": f'{disp}; filename="{bundle.html_filename}"'},
+        )
+
+    @app.get("/api/v1/manager/dashboard")
+    async def manager_dashboard(
+        site_id: str | None = Query(default=None),
+        include_seed: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        """Tablero ejecutivo consolidado para el Jefe de Obra / Encargado de Calidad."""
+        if not cfg.development:
+            if site_id is not None and site_id != cfg.site_id:
+                raise HTTPException(403, "Obra no autorizada.")
+            site_id = cfg.site_id
+        return build_manager_dashboard(
+            storage=storage,
+            protocols=protocols,
+            contracts=contracts,
+            site_id=site_id,
+            include_seed=include_seed,
+            telegram_status=_telegram_status_summary(),
+        )
 
     @app.get("/api/v1/manager/inbox")
     async def manager_inbox(site_id: str | None = Query(default=None)) -> dict[str, Any]:
@@ -1332,15 +1547,16 @@ def create_app(
 
     @app.post("/api/v1/inspections/analyze-tap")
     async def analyze_tap(audio: UploadFile = File(...)) -> dict[str, Any]:
-        data = await audio.read()
+        data = await read_upload(audio, MAX_AUDIO_BYTES)
         try:
             result = analyze_ceramic_tap_wav(data)
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail="Datos inválidos.") from exc
         return result.model_dump()
 
     @app.post("/api/v1/observations")
     async def create_observation(
+        request: Request,
         observation_id: str = Form(...),
         unit_id: str = Form(...),
         room_code: str = Form(...),
@@ -1372,7 +1588,7 @@ def create_app(
         photo_quality = None
         evidence_before_url = ""
         if photo is not None:
-            raw_photo = await photo.read()
+            raw_photo = await read_photo(photo, max_snapshot)
             try:
                 photo_quality = evaluate_photo_quality(
                     raw_photo,
@@ -1384,7 +1600,7 @@ def create_app(
                     saved = vault.save_jpeg(f"{observation_id}_before", raw_photo)
                     evidence_before_url = saved.relative_url
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=422, detail=f"Foto inválida: {exc}") from exc
+                raise HTTPException(status_code=422, detail="Foto inválida. Usa una captura JPEG válida.") from exc
 
         visual_assessment = None
         if evidence_before_url and visual_service.enabled:
@@ -1438,7 +1654,7 @@ def create_app(
             if pending:
                 dispatcher.dispatch_item(pending[0])
             stored = storage.get_observation(observation_id) or stored
-            await hub.broadcast({"type": "observation.created", "observation": stored.model_dump()})
+            await hub.broadcast({"type": "observation.created", "observation": public_observation(stored.model_dump(), request)})
 
         unit_summary = storage.list_unit_summaries(unit_filter=stored.unit_id)
         handover = unit_summary[0].handover_status if unit_summary else "READY_FOR_HANDOVER"
@@ -1451,12 +1667,13 @@ def create_app(
                 "photo_quality": photo_quality.model_dump() if photo_quality else None,
                 "vlm_evaluation": evaluation.model_dump(),
                 "visual_assessment": visual_assessment,
-                "observation": stored.model_dump(),
+                "observation": public_observation(stored.model_dump(), request),
             },
         )
 
     @app.get("/api/v1/observations")
     async def list_observations(
+        request: Request,
         unit_id: str | None = Query(default=None),
         subcontractor_id: str | None = Query(default=None),
         status: ObservationStatus | None = Query(default=None),
@@ -1468,7 +1685,7 @@ def create_app(
             status=status,
             include_seed=include_seed,
         )
-        return {"count": len(items), "observations": [i.model_dump() for i in items]}
+        return {"count": len(items), "observations": [public_observation(i.model_dump(), request) for i in items]}
 
     @app.post("/api/v1/observations/{observation_id}/close")
     async def attach_closure_evidence(
@@ -1482,7 +1699,7 @@ def create_app(
         if existing is None:
             raise HTTPException(status_code=404, detail="Observación no encontrada.")
 
-        raw_photo = await photo.read()
+        raw_photo = await read_photo(photo, max_snapshot)
         try:
             quality = evaluate_photo_quality(
                 raw_photo,
@@ -1496,7 +1713,7 @@ def create_app(
             key = hashlib.sha256(observation_id.encode() + b"\0" + raw_photo).hexdigest()[:32]
             saved = vault.save_jpeg(f"after_{key}", raw_photo) if quality.is_acceptable else None
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=422, detail=f"Foto de cierre inválida: {exc}") from exc
+            raise HTTPException(status_code=422, detail="Foto de cierre inválida. Usa una captura JPEG válida.") from exc
 
         verification = vlm_analyzer.verify_closure(
             closure_note=closure_note,
@@ -1685,7 +1902,7 @@ def create_app(
         try:
             target = vault.resolve_safe_path(file_id, ext=ext)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail="Datos inválidos.") from exc
         if not target.exists():
             raise HTTPException(status_code=404, detail="Evidencia no encontrada.")
         media = "image/jpeg" if ext == "jpg" else "audio/wav"
@@ -1724,14 +1941,14 @@ def create_app(
 
     @app.post("/api/v1/agent/turn")
     async def post_agent_turn(
-        transcript_text: str = Form(default=""),
-        session_id: str = Form(default=""),
-        instance_id: str = Form(default=""),
-        photo_status: str = Form(default=""),
+        transcript_text: str = Form(default="", max_length=4000),
+        session_id: str = Form(default="", max_length=100),
+        instance_id: str = Form(default="", max_length=160),
+        photo_status: str = Form(default="", max_length=64),
         photo: UploadFile | None = File(default=None),
         photos: list[UploadFile] | None = File(default=None),
-        tap_comparison: str = Form(default=""),
-        tap_summary: str = Form(default=""),
+        tap_comparison: str = Form(default="", max_length=64),
+        tap_summary: str = Form(default="", max_length=500),
         audio: UploadFile | None = File(default=None),
     ) -> dict[str, Any]:
         encoded_images: list[str] = []
@@ -1783,9 +2000,7 @@ def create_app(
                 raise HTTPException(503, "Visión no habilitada. No se envió la foto al modelo.")
             raw_photos: list[bytes] = []
             for p_file in uploaded_photos:
-                raw = await p_file.read(153601)
-                if len(raw) > 153600:
-                    raise HTTPException(413, "La foto supera 150 KiB.")
+                raw = await read_photo(p_file, max_snapshot)
                 if not check_chat_photo(raw, _require_protocols().globals):
                     raise HTTPException(422, "Foto insuficiente. Repite la captura con buena luz y enfoque.")
                 raw_photos.append(raw)
@@ -1794,7 +2009,7 @@ def create_app(
             state_summary["photo_status"] = (
                 "ATTACHED" if len(encoded_images) == 1 else f"ATTACHED_{len(encoded_images)}"
             )
-        audio_bytes = await audio.read() if audio is not None else None
+        audio_bytes = await read_upload(audio, MAX_AUDIO_BYTES) if audio is not None else None
         filename = (audio.filename or "voice.webm") if audio is not None else "voice.webm"
         result = await agent_service.handle_turn(
             transcript_text=transcript_text,
@@ -1845,6 +2060,8 @@ def create_app(
 
         @app.get("/{full_path:path}")
         async def serve_spa(full_path: str) -> FileResponse:
+            if not cfg.development and full_path in {"docs", "redoc", "openapi.json", "docs/oauth2-redirect"}:
+                raise HTTPException(status_code=404, detail="Ruta no encontrada.")
             if full_path.startswith(("api/", "ws/")):
                 raise HTTPException(status_code=404, detail="Ruta API no encontrada.")
             candidate = (dist_dir / full_path).resolve()

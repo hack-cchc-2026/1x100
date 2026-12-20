@@ -1,3 +1,4 @@
+import { nextUnvisited } from "../lib/visit";
 import { PlanImport } from "./PlanImport";
 import { VisualGuideCard } from "./VisualGuideCard";
 import { getVisualGuideForItem } from "../constants/visualGuides";
@@ -168,7 +169,12 @@ export function InspectorWorkspace({
   onSelectControl,
   onRequestReport,
 }: InspectorWorkspaceProps) {
-  const [subTab, setSubTab] = useState<InspectorSubTab>("recorrido");
+  const [requestedTab, setSubTab] = useState<InspectorSubTab>("recorrido");
+  const endOfWalk = !!session && !activeCtrl;
+  const subTab = endOfWalk ? "resumen" : requestedTab;
+  useEffect(() => {
+    if (endOfWalk) window.scrollTo(0, 0);
+  }, [endOfWalk]);
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [secondaryAction, setSecondaryAction] = useState<"DEFERRED" | "NOT_APPLICABLE" | null>(null);
   const [fromPlan, setFromPlan] = useState(false);
@@ -260,13 +266,9 @@ export function InspectorWorkspace({
     [session, activeCtrl?.instance_id]
   );
 
-  const currentStepNumber =
-    session && activeCtrl
-      ? Math.min(
-          session.metrics.applicable_a,
-          Math.max(1, session.metrics.evaluated_e + 1)
-        )
-      : session?.metrics.applicable_a ?? 0;
+  const currentStepNumber = session && activeCtrl
+    ? session.controls.findIndex(c => c.instance_id === activeCtrl.instance_id) + 1
+    : 0;
 
   function appendQuickChip(chip: string) {
     const trimmed = inspectorText.trim();
@@ -385,12 +387,9 @@ export function InspectorWorkspace({
     } else if (data.action === "MARK_CONFORMANT") {
       setPendingVoiceOutcome("CONFORMANT");
     } else if (data.action === "NEXT_CONTROL" && session) {
-      const next = session.controls.find(
-        (c) =>
-          c.instance_id !== activeCtrl?.instance_id &&
-          (c.control_state === "PENDING" || c.control_state === "INCOMPLETE")
-      );
+      const next = nextUnvisited(session.controls, activeCtrl?.instance_id);
       if (next) onSelectControl(next.instance_id);
+      else setSubTab("resumen");
     }
   }
 
@@ -842,7 +841,7 @@ export function InspectorWorkspace({
                     {session.session.plan && <small> · Plano {session.session.plan.filename} · Rev. {session.session.plan.revision}</small>}
                     <span className="session-step-label">
                       {" "}
-                      · Paso {currentStepNumber} de {session.metrics.applicable_a}
+                      · Paso {currentStepNumber} de {session.controls.length}
                     </span>
                   </div>
                   <button
@@ -967,7 +966,7 @@ export function InspectorWorkspace({
                       <div className="ag-task-header-block">
                         <div className="task-meta-row">
                           <span className="task-meta-mono">
-                            {(activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)).toUpperCase()} · {String(currentStepNumber).padStart(2, "0")}/{String(session.metrics.applicable_a).padStart(2, "0")}
+                            {(activeCtrl.room_label || formatRoomName(activeCtrl.room_code, protocols)).toUpperCase()} · {String(currentStepNumber).padStart(2, "0")}/{String(session.controls.length).padStart(2, "0")}
                           </span>
                           <div className="row-gap">
                             <span className="task-cat-badge">
@@ -1701,36 +1700,7 @@ export function InspectorWorkspace({
                     </section>
                   );
                 })()
-              ) : (
-                <section className="card">
-                  <div className="empty-state">
-                    <span className="empty-state-icon" aria-hidden="true">
-                      <CheckCircle2 size={28} color="#15803d" />
-                    </span>
-                    <h2>Recorrido completo</h2>
-                    <p className="muted-text" style={{ margin: 0 }}>
-                      Todos los controles de {session.session.unit_id} quedaron
-                      evaluados.
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-block"
-                      style={{ marginTop: 12, minHeight: 54 }}
-                      onClick={onRequestReport}
-                    >
-                      <Send size={18} />
-                      Enviar informe
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-block"
-                      onClick={() => setSubTab("resumen")}
-                    >
-                      Ver resumen de la visita
-                    </button>
-                  </div>
-                </section>
-              )}
+              ) : null}
             </>
           )}
         </>
@@ -1767,6 +1737,12 @@ export function InspectorWorkspace({
                     Protocolo v{session.session.protocol_version}
                   </span>
                 </div>
+                {endOfWalk && session.metrics.pending_p > 0 && (
+                  <p className="banner warn" role="status">
+                    Fin del recorrido. Quedan controles pendientes de evidencia o validación.
+                    Puedes retomarlos en la lista o enviar un informe parcial.
+                  </p>
+                )}
                 <div className="metrics-grid">
                   <div className="metric-box">
                     <div className="metric-val">
@@ -1922,6 +1898,7 @@ export function InspectorWorkspace({
         <div className="bottom-nav-inner">
           <button
             type="button"
+            disabled={endOfWalk}
             className={`nav-item ${subTab === "recorrido" ? "active" : ""}`}
             onClick={() => setSubTab("recorrido")}
           >

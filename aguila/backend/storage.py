@@ -760,10 +760,45 @@ class AguilaV2Storage:
         outbox_initial_status: str = "PENDING",
         outbox_last_error: str | None = None,
         now_epoch: float | None = None,
+        *,
+        retry_pending: bool = False,
     ) -> tuple[ObservationRecord, bool]:
         ts_epoch = now_epoch if now_epoch is not None else time.time()
         created_iso = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            if retry_pending and record.session_id and record.instance_id:
+                # Serializar la búsqueda y la inserción del mismo control, también entre pestañas.
+                if self._postgres is None:
+                    conn.execute("BEGIN IMMEDIATE")
+                else:
+                    conn.execute("SELECT instance_id FROM control_instances WHERE instance_id = ? FOR UPDATE",
+                                 (record.instance_id,))
+                rows = conn.execute(
+                    "SELECT payload_json FROM observations WHERE unit_id = ? AND step_code = ? AND status = 'OPEN'",
+                    (record.unit_id, record.step_code),
+                ).fetchall()
+                for row in rows:
+                    prior = ObservationRecord.model_validate_json(row["payload_json"])
+                    if (prior.session_id != record.session_id or prior.instance_id != record.instance_id
+                            or not prior.evidence_pending or prior.review_status != "PENDING_REVIEW"
+                            or prior.inspector_note.casefold() != record.inspector_note.casefold()):
+                        continue
+                    # Completar el hallazgo original sin reiniciar el SLA ni emitir otra alerta.
+                    if not record.evidence_pending or (record.evidence_before_url and not prior.evidence_before_url):
+                        prior = prior.model_copy(update={
+                            "evidence_before_url": record.evidence_before_url or prior.evidence_before_url,
+                            "evidence_pending": record.evidence_pending,
+                            "normative_checks": record.normative_checks or prior.normative_checks,
+                            "acoustic_classification": record.acoustic_classification or prior.acoustic_classification,
+                            "local_comparison": record.local_comparison or prior.local_comparison,
+                            "reference_id": record.reference_id or prior.reference_id,
+                            "tap_decision": record.tap_decision or prior.tap_decision,
+                        })
+                        conn.execute(
+                            "UPDATE observations SET payload_json = ? WHERE observation_id = ?",
+                            (prior.model_dump_json(), prior.observation_id),
+                        )
+                    return prior, False
             existing = conn.execute(
                 "SELECT payload_json FROM observations WHERE observation_id = ?",
                 (record.observation_id,),

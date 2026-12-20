@@ -164,6 +164,7 @@ export interface SessionMetrics {
 }
 
 export interface Observation {
+  instance_id?: string | null;
   observation_id: string;
   unit_id: string;
   room_code: string;

@@ -448,3 +448,66 @@ def test_tap_decision_requires_comparison_with_reference(tmp_path: Path) -> None
         assert check["comparison"] == "NO_REFERENCE" and check["inspector_decision"] is None
         report = client.post(path + "/ses_tap_nr/reports", json={}).json()
         assert "no se comparó" in report["acoustic_exam"][0]["comparison_text"]
+
+
+def test_single_bedroom_partial_then_retry_without_duplicate(tmp_path: Path) -> None:
+    with TestClient(_make_app(tmp_path)) as client:
+        url = "/api/v1/sessions/ses_302"
+        snap = client.post("/api/v1/sessions", json={
+            "session_id": "ses_302", "unit_id": "DEPTO-302", "room_codes": ["DORMITORIO_ESTAR"]
+        }).json()
+        cid = snap["next_control"]["instance_id"]
+        evaluate = f"{url}/controls/{cid}/evaluate"
+        client.post(evaluate, data={"op_id": "op_defer_302", "outcome": "DEFERRED", "reason": "Volver"})
+        snap = client.get(url).json()
+        assert snap["next_control"] is None
+        assert snap["metrics"]["pending_p"] == 1
+        assert snap["omitted_controls"][0]["control_state"] == "DEFERRED"
+        assert client.post(url + "/reports", json={}).json()["report_state"] == "PARTIAL"
+
+        data = {"outcome": "OBSERVED", "inspector_text": "Pintura saltada"}
+        for attempt in range(2):
+            result = client.post(evaluate, data={**data, "op_id": f"op_302_missing_{attempt}"})
+            assert result.status_code == 201
+            assert result.json()["control"]["control_state"] == "INCOMPLETE"
+            assert result.json()["next_control"] is None
+        snap = client.get(url).json()
+        assert len(snap["observations"]) == 1
+        prior = snap["observations"][0]
+        assert prior["evidence_pending"]
+        assert snap["metrics"]["pending_p"] == 1
+        assert snap["metrics"]["conformant_c"] == 0
+        result = client.post(evaluate, data={**data, "op_id": "op_302_photo"},
+                             files={"photo": ("ok.jpg", _sharp_jpeg(), "image/jpeg")})
+        assert result.status_code == 201
+        snap = client.get(url).json()
+        assert snap["next_control"] is None
+        assert snap["metrics"]["observed_o"] == 1
+        assert snap["metrics"]["pending_p"] == 0
+        assert len(snap["observations"]) == 1
+        updated = snap["observations"][0]
+        assert updated["observation_id"] == prior["observation_id"]
+        assert updated["created_at"] == prior["created_at"]
+        assert updated["evidence_before_url"] and not updated["evidence_pending"]
+        assert updated["status"] == "OPEN"
+
+
+def test_two_bedrooms_only_unvisited_advance(tmp_path: Path) -> None:
+    with TestClient(_make_app(tmp_path)) as client:
+        url = "/api/v1/sessions/ses_rooms"
+        snap = client.post("/api/v1/sessions", json={
+            "session_id": "ses_rooms", "unit_id": "DEPTO-302",
+            "plan": {"filename": "A101.pdf", "sha256": "a" * 64, "revision": "C",
+                     "confirmed": True, "protocol_version": "1.0.0", "rooms": [
+                         {"label": f"Dormitorio {n}", "page": 1, "room_code": "DORMITORIO_ESTAR"}
+                         for n in (1, 2)]}
+        }).json()
+        for n in (1, 2):
+            ctrl = snap["next_control"]
+            assert ctrl["room_label"] == f"Dormitorio {n}"
+            result = client.post(f"{url}/controls/{ctrl['instance_id']}/evaluate",
+                                 data={"op_id": f"op_room_{n}", "outcome": "OBSERVED", "inspector_text": "Pintura"})
+            assert result.status_code == 201
+            snap = client.get(url).json()
+        assert snap["next_control"] is None
+        assert len(snap["observations"]) == snap["metrics"]["pending_p"] == 2

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { InspectorWorkspace } from "./components/InspectorWorkspace";
 import { ManagerWorkspace } from "./components/ManagerWorkspace";
 import { AppHeader, RoleGate, type AppRole } from "./components/RoleSelector";
+import { nextUnvisited, visitControl } from "./lib/visit";
 import { planInstanceId, type InspectionPlan } from "./lib/planRooms";
 import { compare, compareDistance } from "./lib/tapSpectrum";
 import { recordTap, TapRejectedError, type TapCaptureResult, type TapDecision } from "./lib/audioTap";
@@ -571,11 +572,7 @@ export default function App({
             ? "Falta evidencia obligatoria."
             : "Sin ejecutar."),
       }));
-    const next =
-      app.find((x) => x.control_state === "PENDING") ||
-      app.find((x) => x.control_state === "INCOMPLETE") ||
-      app.find((x) => x.control_state === "DEFERRED") ||
-      null;
+    const next = nextUnvisited(app);
     return {
       metrics: {
         applicable_a: a,
@@ -602,16 +599,22 @@ export default function App({
 
   const activeCtrl = useMemo(() => {
     if (!session) return null;
-    if (selectedInstanceId) {
-      const picked = session.controls.find(
-        (c) => c.instance_id === selectedInstanceId
-      );
-      if (picked) return picked;
-    }
-    return session.next_control ?? null;
+    // Ignorar next_control de snapshots antiguos que volvían a abrir pasos postergados.
+    return visitControl(session.controls, selectedInstanceId);
   }, [session, selectedInstanceId]);
 
-  async function submitControlAction(
+  const submitting = useRef(false);
+  async function submitControlAction(outcome: Parameters<typeof saveControlAction>[0]) {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      await saveControlAction(outcome);
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function saveControlAction(
     outcome: "CONFORMANT" | "OBSERVED" | "INCOMPLETE" | "DEFERRED" | "NOT_APPLICABLE"
   ) {
     if (recording || !session || !activeCtrl) return;
@@ -696,7 +699,7 @@ export default function App({
             deferred_reason:
               outcome === "DEFERRED"
                 ? reasonText.trim() || "Postergado por inspector."
-                : c.deferred_reason,
+                : "",
           }
         : c
     );
@@ -748,20 +751,15 @@ export default function App({
     setSession(updatedSnap);
     // El golpe ya quedó en la cola de envío: el borrador local ya no hace falta.
     if (tapCapture) await clearTapDraft(ctrl.instance_id).catch(() => undefined);
-    // Permitir continuar recorriendo la obra sin señal aunque lo capturado
-    // permanezca pendiente de validación del servidor.
-    const nextDraft = awaitingSync ? updatedControls.find((c) =>
-      c.instance_id !== ctrl.instance_id && c.control_state === "PENDING"
-    ) : undefined;
-    setSelectedInstanceId(nextDraft?.instance_id ?? null);
+    setSelectedInstanceId(null);
     setOps(await listOps());
     resetCaptureDraft();
     setBanner({
       kind: effective === "INCOMPLETE" ? "warn" : "ok",
       text: msg,
     });
-    const nextPrompt = nextDraft ?? rec.next;
-    if (nextPrompt) speakSpanish(nextPrompt.voice_prompt);
+    if (rec.next) speakSpanish(rec.next.voice_prompt);
+    else stopSpeaking();
     if (navigator.onLine) syncOutbox();
   }
 
@@ -1162,6 +1160,14 @@ export default function App({
     setSelectedInstanceId(instanceId);
     const picked = session?.controls.find((c) => c.instance_id === instanceId);
     if (picked) {
+      if (picked.control_state === "INCOMPLETE") {
+        const draft = [...ops].reverse().find(op => op.instance_id === instanceId &&
+          op.kind === "EVALUATE_CONTROL" && op.payload.outcome === "OBSERVED" && op.sync_state !== "CONFIRMED");
+        const prior = session?.observations.find(o => o.instance_id === instanceId &&
+          o.evidence_pending && o.status === "OPEN" && o.review_status === "PENDING_REVIEW");
+        const note = draft?.payload.inspector_text ?? prior?.inspector_note;
+        if (typeof note === "string") setInspectorText(note);
+      }
       setBanner({ kind: "info", text: `Abriendo paso: ${picked.title}.` });
       speakSpanish(picked.voice_prompt);
     }

@@ -1193,7 +1193,7 @@ def create_app(
         effective_state: ControlState = outcome
         is_applicable = inst.is_applicable
         na_reason = inst.na_reason
-        deferred_reason = inst.deferred_reason
+        deferred_reason = ""
         agent_message = ""
         created_obs: ObservationRecord | None = None
         recipient_warning: str | None = None
@@ -1296,6 +1296,7 @@ def create_app(
                 )
                 created_obs, obs_created = storage.insert_observation_atomic(
                     record=obs_record,
+                    retry_pending=not observation_id,
                     outbox_ttl_s=proto.globals.outbox_ttl_s,
                     enqueue_outbox=True,
                     outbox_initial_status=outbox_status,

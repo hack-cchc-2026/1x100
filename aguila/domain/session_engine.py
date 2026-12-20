@@ -71,17 +71,12 @@ def consolidate_session_metrics(groups: Iterable[Iterable[ControlInstance]]) -> 
 
 
 def select_next_control(instances: Iterable[ControlInstance]) -> ControlInstance | None:
-    """Selecciona el siguiente control aplicable pendiente según orden determinista."""
-    priority = {"PENDING": 0, "INCOMPLETE": 1, "DEFERRED": 2}
-    candidates = [
-        i
-        for i in instances
-        if i.is_applicable and i.control_state in priority
-    ]
-    if not candidates:
-        return None
-    candidates.sort(key=lambda i: (priority[i.control_state], i.room_index, i.room_code, i.step_order, i.step_code))
-    return candidates[0]
+    """Avanza solo por controles sin visitar. Los demás se retoman desde el resumen."""
+    return min(
+        (i for i in instances if i.is_applicable and i.control_state == "PENDING"),
+        key=lambda i: (i.room_index, i.room_code, i.step_order, i.step_code),
+        default=None,
+    )
 
 
 def list_omitted_controls(instances: Iterable[ControlInstance]) -> list[dict[str, object]]:

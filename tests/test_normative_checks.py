@@ -368,3 +368,69 @@ def test_tramos_invalidos_y_cifra_manda() -> None:
         {"OGUC-H01": {"valores": {"altura_piso_cielo_m": 2.2}, "tramos": {"altura_piso_cielo_m": "sobre"}}}
     ))
     assert _by_rule(res)["OGUC-H01"]["outcome"] == "NO_CUMPLE"
+
+
+def test_visto_cumple_cierra_reglas_visuales_y_mixtas() -> None:
+    # Visual sin medidas: el sello de la tina pasa a "cumple" verificado por el inspector.
+    sello = _by_rule(evaluate_step(CONFIG, CATALOG, "SELLO_SILICONA_TINA", parse_rule_inputs(
+        {"CDT-SEL-01": {"visto_cumple": True}}
+    )))["CDT-SEL-01"]
+    assert sello["outcome"] == "CUMPLE"
+    assert sello["visto_cumple"] is True
+    assert sello["is_suggestion"] is True
+    assert "visto, cumple" in sello["motivo"].lower()
+
+    # Visual con medidas: visto no tapa una medida fuera del límite ni una que falta.
+    pin_fail = _by_rule(evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"CDT-PIN-01": {"visto_cumple": True, "valores": {"defecto_largo_mm": 8, "defecto_espesor_mm": 0.5}}}
+    )))["CDT-PIN-01"]
+    assert pin_fail["outcome"] == "NO_CUMPLE"
+    assert pin_fail["visto_cumple"] is True
+    pin_open = _by_rule(evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"CDT-PIN-01": {"visto_cumple": True, "valores": {"defecto_largo_mm": 3}}}
+    )))["CDT-PIN-01"]
+    assert pin_open["outcome"] == "REQUIERE_REVISION"
+    assert pin_open["motivo"].startswith("Falta medir")
+    pin_ok = _by_rule(evaluate_step(CONFIG, CATALOG, "PUERTAS_VENTANAS_Y_PINTURA", parse_rule_inputs(
+        {"CDT-PIN-01": {"visto_cumple": True, "valores": {"defecto_largo_mm": 3, "defecto_espesor_mm": 0.5}}}
+    )))["CDT-PIN-01"]
+    assert pin_ok["outcome"] == "CUMPLE"
+
+    # Medición con parte visual (A21): con las medidas dentro, visto la cierra.
+    a21 = {"valores": {"diametro_barra_cm": 3.5, "largo_barra_m": 0.7, "altura_barra_m": 0.75}}
+    sin_visto = _by_rule(evaluate_step(CONFIG, CATALOG, "BANO_ACCESIBLE", parse_rule_inputs({"OGUC-A21": a21})))
+    assert sin_visto["OGUC-A21"]["outcome"] == "REQUIERE_REVISION"
+    con_visto = _by_rule(evaluate_step(CONFIG, CATALOG, "BANO_ACCESIBLE", parse_rule_inputs(
+        {"OGUC-A21": {**a21, "visto_cumple": True}}
+    )))
+    assert con_visto["OGUC-A21"]["outcome"] == "CUMPLE"
+
+    # No aplica manda sobre visto.
+    na = _by_rule(evaluate_step(CONFIG, CATALOG, "SELLO_SILICONA_TINA", parse_rule_inputs(
+        {"CDT-SEL-01": {"aplica": False, "visto_cumple": True}}
+    )))["CDT-SEL-01"]
+    assert na["outcome"] == "NO_APLICA"
+    assert na["visto_cumple"] is False
+
+
+def test_visto_cumple_no_admitido_en_documentales_medicion_pura_ni_electricas_de_instalador() -> None:
+    for step, rule in (
+        ("DIFERENCIAL_Y_ROTULACION", "RIC-E03"),  # documental
+        ("ELECTRICIDAD_ZONA_HUMEDA", "RIC-E02"),  # documental
+        ("ELECTRICIDAD_ZONA_HUMEDA", "RIC-E01"),  # mixta, la confirma un instalador autorizado
+        ("ELECTRICIDAD_ZONA_HUMEDA", "RIC-L17"),
+        ("PUERTAS_VENTANAS_Y_PINTURA", "OGUC-H01"),  # medición sin parte visual
+    ):
+        with pytest.raises(ValueError, match="visto, cumple"):
+            evaluate_step(CONFIG, CATALOG, step, parse_rule_inputs({rule: {"visto_cumple": True}}))
+    # El catálogo que ve la PWA indica qué reglas lo admiten.
+    from aguila.domain.normative_checks import step_check_catalog
+
+    cat = step_check_catalog(CONFIG, CATALOG)
+    flags = {(s, r["rule_id"]): r["admite_visto_cumple"] for s, rules in cat.items() for r in rules}
+    assert flags[("SELLO_SILICONA_TINA", "CDT-SEL-01")] is True
+    assert flags[("DIFERENCIAL_Y_ROTULACION", "RIC-E04")] is True
+    assert flags[("BANO_ACCESIBLE", "OGUC-A21")] is True
+    assert flags[("DIFERENCIAL_Y_ROTULACION", "RIC-E03")] is False
+    assert flags[("ELECTRICIDAD_ZONA_HUMEDA", "RIC-E01")] is False
+    assert flags[("PUERTAS_VENTANAS_Y_PINTURA", "OGUC-H01")] is False

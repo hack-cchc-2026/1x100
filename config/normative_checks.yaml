@@ -23,6 +23,12 @@
 # humano lo verifique.
 # Una regla con método distinto de "medicion" (visual, documental o mixta) nunca
 # entrega "cumple" automático: como máximo "requiere revisión".
+# Visto, cumple: en reglas visuales o mixtas (y en las de medición con
+# parte_visual) el inspector puede declarar "visto, cumple" en terreno; con las
+# medidas dentro del límite, la sugerencia pasa a "cumple" y queda registrado que
+# lo verificó el inspector. Las reglas documentales nunca lo admiten.
+# permite_visto_cumple: false lo bloquea cuando la parte no medible la confirma un
+# profesional (p. ej. el volumen eléctrico del baño, instalador autorizado).
 checks_version: "0.1.0-borrador"
 
 steps:
@@ -99,10 +105,12 @@ steps:
     # revisión" (o "no aplica"); nunca "cumple" automático. Sin medidas: RIC-E01
     # advierte que no hay una distancia universal para los volúmenes del baño.
     - rule_id: RIC-E01
+      permite_visto_cumple: false
       guia: "Solo observa: ¿hay interruptores o enchufes cerca de la tina, ducha o lavamanos? Fotografía su ubicación de lejos. El volumen eléctrico lo confirma un instalador autorizado."
     - rule_id: RIC-E02
       guia: "Si la etiqueta del equipo se lee sin tocarlo, fotografía el grado IP. Una tapa no acredita IP; la ficha la revisa un profesional."
     - rule_id: RIC-L17
+      permite_visto_cumple: false
       guia: "Fotografía las luminarias sobre o cerca de la tina o ducha. No desmontes la luminaria: IP, tensión y diferencial no se infieren desde la foto."
 
   SELLO_SILICONA_TINA:

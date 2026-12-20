@@ -26,6 +26,9 @@ const METODO_MOTIVO: Record<string, string> = {
   mixta: "Regla mixta: además de la medida, tiene una parte visual o documental por confirmar.",
 };
 
+export const MOTIVO_VISTO_CUMPLE =
+  "Visto, cumple: el inspector declaró verificada en terreno la parte visual de la regla.";
+
 /** Acepta coma o punto decimal ("2,35" o "2.35"). Vacío o inválido → null. */
 export function parseMeasure(raw: string | undefined): number | null {
   if (raw === undefined) return null;
@@ -147,6 +150,7 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
       value !== null ? compare(spec, value) : tramo ? compareTramo(spec, tramo) : [null, "Sin medición"];
     return { ...spec, margen: margenOf(spec), value, tramo, ok, detail };
   });
+  const visto = aplica && Boolean(input?.visto_cumple) && Boolean(def.admite_visto_cumple);
   let outcome: NormativeOutcome;
   let motivo: string;
   if (!aplica) {
@@ -155,10 +159,10 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
   } else if (measures.some((m) => m.ok === false)) {
     outcome = "NO_CUMPLE";
     motivo = measures.filter((m) => m.ok === false).map((m) => m.detail).join("; ") + ".";
-  } else if (def.metodo !== "medicion") {
+  } else if (def.metodo !== "medicion" && !visto) {
     outcome = "REQUIERE_REVISION";
     motivo = METODO_MOTIVO[def.metodo] ?? "Requiere revisión de un profesional.";
-  } else if (!measures.length) {
+  } else if (!measures.length && !visto) {
     outcome = "REQUIERE_REVISION";
     motivo = "Sin medidas definidas para contrastar en terreno.";
   } else if (measures.some((m) => m.ok === null)) {
@@ -167,6 +171,9 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
     motivo = pending.length
       ? `Falta medir: ${pending.join(", ")}.`
       : measures.filter((m) => m.ok === null).map((m) => m.detail).join("; ") + ".";
+  } else if (visto) {
+    outcome = "CUMPLE";
+    motivo = MOTIVO_VISTO_CUMPLE + (measures.length ? " Medidas dentro del requisito." : "");
   } else if (def.parte_visual) {
     outcome = "REQUIERE_REVISION";
     motivo = `Medidas dentro del requisito; falta verificar: ${def.parte_visual}.`;
@@ -185,6 +192,7 @@ export function evaluateRule(def: NormativeCheckDef, input?: NormativeInputs[str
     outcome_label: OUTCOME_LABELS[outcome],
     motivo,
     measures,
+    visto_cumple: visto,
     is_suggestion: true,
     is_draft: def.is_draft,
   };
@@ -228,7 +236,12 @@ export function restoreNormativeInputs(checks: NormativeCheckResult[]): Normativ
         tramos[measure.key] = measure.tramo;
       }
     }
-    inputs[check.rule_id] = { aplica: check.outcome !== "NO_APLICA", valores, tramos };
+    inputs[check.rule_id] = {
+      aplica: check.outcome !== "NO_APLICA",
+      valores,
+      tramos,
+      ...(check.visto_cumple ? { visto_cumple: true } : {}),
+    };
   }
   return inputs;
 }
@@ -243,7 +256,12 @@ export function normativeVerificationComplete(results: NormativeCheckResult[]): 
 export function serializeInputs(defs: NormativeCheckDef[], inputs: NormativeInputs): string {
   const out: Record<
     string,
-    { aplica: boolean; valores: Record<string, number>; tramos?: Record<string, NormativeTramo> }
+    {
+      aplica: boolean;
+      valores: Record<string, number>;
+      tramos?: Record<string, NormativeTramo>;
+      visto_cumple?: boolean;
+    }
   > = {};
   for (const def of defs) {
     const given = inputs[def.rule_id];
@@ -259,8 +277,15 @@ export function serializeInputs(defs: NormativeCheckDef[], inputs: NormativeInpu
       if (t && !(spec.key in valores)) tramos[spec.key] = t;
     }
     const hasTramos = Object.keys(tramos).length > 0;
-    if (!given.aplica || Object.keys(valores).length || hasTramos) {
-      out[def.rule_id] = { aplica: given.aplica, valores, ...(hasTramos ? { tramos } : {}) };
+    // Solo se envía donde la regla lo admite: el backend rechaza el resto.
+    const visto = given.aplica && Boolean(given.visto_cumple) && Boolean(def.admite_visto_cumple);
+    if (!given.aplica || Object.keys(valores).length || hasTramos || visto) {
+      out[def.rule_id] = {
+        aplica: given.aplica,
+        valores,
+        ...(hasTramos ? { tramos } : {}),
+        ...(visto ? { visto_cumple: true } : {}),
+      };
     }
   }
   return Object.keys(out).length ? JSON.stringify(out) : "";

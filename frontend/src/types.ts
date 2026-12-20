@@ -67,6 +67,8 @@ export interface NormativeCheckDef {
   is_draft: boolean;
   guia: string;
   parte_visual?: string;
+  /** El inspector puede marcar "visto, cumple" (reglas visuales o mixtas, nunca documentales). */
+  admite_visto_cumple?: boolean;
   measures: NormativeMeasureSpec[];
 }
 
@@ -86,6 +88,8 @@ export interface NormativeCheckResult {
     ok: boolean | null;
     detail: string;
   }>;
+  /** Cumple porque el inspector declaró "visto, cumple" en terreno. */
+  visto_cumple?: boolean;
   is_suggestion: boolean;
   is_draft: boolean;
 }
@@ -96,7 +100,13 @@ export interface NormativeCheckResult {
  */
 export type NormativeInputs = Record<
   string,
-  { aplica: boolean; valores: Record<string, string>; tramos?: Record<string, NormativeTramo> }
+  {
+    aplica: boolean;
+    valores: Record<string, string>;
+    tramos?: Record<string, NormativeTramo>;
+    /** "Visto, cumple": verificado a la vista lo que no se mide. */
+    visto_cumple?: boolean;
+  }
 >;
 
 export interface NormativeExamEnvelope {

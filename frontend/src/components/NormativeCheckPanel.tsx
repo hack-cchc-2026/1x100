@@ -120,6 +120,18 @@ export function NormativeCheckPanel({
             );
           })}
 
+        {given.aplica && def.admite_visto_cumple && (
+          <label className="norm-na norm-visto">
+            <input
+              type="checkbox"
+              checked={Boolean(given.visto_cumple)}
+              onChange={(e) => update(def.rule_id, { visto_cumple: e.target.checked })}
+            />
+            Visto, cumple
+            {def.parte_visual ? ` (${def.parte_visual})` : ""}
+          </label>
+        )}
+
         <label className="norm-na">
           <input
             type="checkbox"

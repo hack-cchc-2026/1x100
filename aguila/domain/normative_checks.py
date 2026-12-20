@@ -53,6 +53,20 @@ _METODO_MOTIVO = {
     "mixta": "Regla mixta: además de la medida, tiene una parte visual o documental por confirmar.",
 }
 
+# Métodos en que el inspector puede declarar "visto, cumple" en terreno. Las
+# reglas documentales siguen exigiendo plano, ficha o certificado.
+METODOS_VISTO_CUMPLE = frozenset({"visual", "mixta"})
+MOTIVO_VISTO_CUMPLE = (
+    "Visto, cumple: el inspector declaró verificada en terreno la parte visual de la regla."
+)
+
+
+def admite_visto_cumple(metodo: str, check: "StepRuleCheck") -> bool:
+    """Si la regla tiene algo que se verifica a la vista (no documental) y el mapa lo permite."""
+    if not check.permite_visto_cumple:
+        return False
+    return metodo in METODOS_VISTO_CUMPLE or (metodo == "medicion" and bool(check.parte_visual))
+
 
 class MeasureSpec(BaseModel):
     """Valor que el inspector mide e ingresa, con su límite normativo."""
@@ -101,6 +115,9 @@ class StepRuleCheck(BaseModel):
     rule_id: str = Field(min_length=1)
     guia: str = ""
     parte_visual: str = ""
+    # False cuando la parte no medible la confirma un profesional (p. ej. un
+    # instalador eléctrico autorizado) y no basta con que el inspector la vea.
+    permite_visto_cumple: bool = True
     measures: list[MeasureSpec] = Field(default_factory=list)
 
 
@@ -122,6 +139,8 @@ class RuleInput(BaseModel):
     valores: dict[str, float | None] = Field(default_factory=dict)
     # Tramo elegido con un toque cuando no se escribe la cifra.
     tramos: dict[str, Tramo] = Field(default_factory=dict)
+    # "Visto, cumple": el inspector verificó a la vista lo que no se mide.
+    visto_cumple: bool = False
 
 
 def load_normative_checks(path: Path) -> LoadResult:
@@ -258,6 +277,7 @@ def step_check_catalog(
                     "is_draft": rule.is_draft,
                     "guia": check.guia,
                     "parte_visual": check.parte_visual,
+                    "admite_visto_cumple": admite_visto_cumple(rule.metodo, check),
                     "measures": [m.as_dict() for m in check.measures],
                 }
             )
@@ -296,6 +316,9 @@ def evaluate_step(
                 raise ValueError(f"Tramo inválido para {check.rule_id}.{key}: {tramo}.")
             if tramo == "medio" and spec.comparator != "range" and spec.margen_efectivo == 0:
                 raise ValueError(f"{check.rule_id}.{key} no tiene tramo en el límite.")
+        puede_visto = admite_visto_cumple(rule.metodo, check)
+        if given.visto_cumple and not puede_visto:
+            raise ValueError(f"{check.rule_id} no admite 'visto, cumple' en terreno.")
 
         measures: list[dict[str, Any]] = []
         any_fail = False
@@ -316,16 +339,17 @@ def evaluate_step(
                 {**spec.as_dict(), "value": value, "tramo": tramo, "ok": ok, "detail": detail}
             )
 
+        visto = given.aplica and given.visto_cumple and puede_visto
         if not given.aplica:
             outcome: CheckOutcome = "NO_APLICA"
             motivo = "El inspector indicó que la regla no aplica a este elemento."
         elif any_fail:
             outcome = "NO_CUMPLE"
             motivo = "; ".join(m["detail"] for m in measures if m["ok"] is False) + "."
-        elif rule.metodo != "medicion":
+        elif rule.metodo != "medicion" and not visto:
             outcome = "REQUIERE_REVISION"
             motivo = _METODO_MOTIVO.get(rule.metodo, "Requiere revisión de un profesional.")
-        elif not measures:
+        elif not measures and not visto:
             outcome = "REQUIERE_REVISION"
             motivo = "Sin medidas definidas para contrastar en terreno."
         elif any_open:
@@ -336,6 +360,11 @@ def evaluate_step(
                 else "; ".join(m["detail"] for m in measures if m["ok"] is None) + "."
             )
             outcome = "REQUIERE_REVISION"
+        elif visto:
+            outcome = "CUMPLE"
+            motivo = MOTIVO_VISTO_CUMPLE
+            if measures:
+                motivo += " Medidas dentro del requisito."
         elif check.parte_visual:
             outcome = "REQUIERE_REVISION"
             motivo = f"Medidas dentro del requisito; falta verificar: {check.parte_visual}."
@@ -355,6 +384,7 @@ def evaluate_step(
                 "outcome_label": OUTCOME_LABELS[outcome],
                 "motivo": motivo,
                 "measures": measures,
+                "visto_cumple": visto,
                 "is_suggestion": True,
                 "is_draft": rule.is_draft,
             }

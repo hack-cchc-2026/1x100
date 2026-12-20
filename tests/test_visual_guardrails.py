@@ -26,6 +26,7 @@ def _jpeg(size=(320, 240), flat=False):
 def _client(tmp_path, monkeypatch, remote=False):
     monkeypatch.setenv("VLM_DRY_RUN", "false" if remote else "true")
     if remote:
+        monkeypatch.setenv("AGUILA_INFERENCE_PROVIDER", "legacy")
         monkeypatch.setenv("AGUILA_INFERENCE_URL", "http://fake-node")
         monkeypatch.setenv("AGUILA_VLM_MODEL", "team-selected-test-model")
     return TestClient(create_app(AppSettings(development=True, db_path=tmp_path/"guard.db",

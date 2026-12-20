@@ -303,7 +303,9 @@ def render_report_card_png(
         draw.rounded_rectangle([pad_x, row_y, right_x, row_y + 76], radius=12, fill="#F0FDF4", outline="#BBF7D0", width=1)
         draw.text((pad_x + 20, row_y + 25), "Sin hallazgos observados en los controles evaluados de esta visita.", fill="#166534", font=f_body_bold)
     else:
-        ordered = sorted(observations, key=lambda o: (o.severity != "CRITICAL", o.created_at))[:3]
+        ordered = (observations if report.organization else sorted(
+            observations, key=lambda o: (o.severity != "CRITICAL", o.created_at)
+        ))[:3]
         for idx, obs in enumerate(ordered):
             ry0 = row_y + idx * 74
             ry1 = ry0 + 64
@@ -344,6 +346,13 @@ def render_report_card_png(
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
+
+
+def _ordered_omissions(report: InspectionReportVersion) -> list[dict[str, object]]:
+    if not report.organization:
+        return report.omitted_controls
+    rank = {item: index for index, item in enumerate(report.organization.ordered_pending_ids)}
+    return sorted(report.omitted_controls, key=lambda item: rank.get(str(item.get("instance_id")), len(rank)))
 
 
 def render_telegram_messages(
@@ -505,7 +514,7 @@ def render_executive_html_report(
             f"<li><strong>{esc(str(o.get('title', o.get('step_code', ''))))}</strong> "
             f"({esc(_room_name(str(o.get('room_code', '')), o.get('room_label') and str(o.get('room_label')), protocols))}): "
             f"{esc(str(o.get('reason', '')))}</li>"
-            for o in report.omitted_controls
+            for o in _ordered_omissions(report)
         )
         omitted_html = (
             "<section class='section'>"
@@ -759,6 +768,7 @@ def render_executive_html_report(
 
     <section class="section">
       <h2>Hallazgos y evidencia ({len(observations)})</h2>
+      {f'<p class="cell-sub">Organización de prioridades: {esc(report.organization.agent_version or "Motor determinista local")}. Validación humana obligatoria.</p>' if report.organization else ''}
       {''.join(finding_cards) if finding_cards else "<p class='cell-sub'>No se registraron hallazgos en esta visita.</p>"}
     </section>
 
@@ -794,6 +804,9 @@ def build_report_bundle(
     vault: EvidenceVault | None = None,
 ) -> RenderedReportBundle:
     """Construye en un paso el PNG ejecutivo, mensajes Telegram, HTML y fotos adjuntas."""
+    if report.organization:
+        rank = {item: index for index, item in enumerate(report.organization.ordered_observation_ids)}
+        observations = sorted(observations, key=lambda obs: rank.get(obs.observation_id, len(rank)))
     card_png = render_report_card_png(
         report=report,
         site_name=site_name,

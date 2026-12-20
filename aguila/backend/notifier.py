@@ -227,16 +227,20 @@ class TelegramHttpChannel:
         )
 
     def send_proposal(self, caption: str, document: bytes) -> NotificationResult:
+        """Envía documento HTML con alternativas de remediación para un hallazgo."""
         if not self.is_enabled():
             return NotificationResult(outcome="OFFLINE_LOCAL")
         with self._client() as client:
             ok, mid, err, uncertain = self._post_api(
-                client, "sendDocument", data={"chat_id": self.chat_id, "caption": caption},
+                client,
+                "sendDocument",
+                data={"chat_id": self.chat_id, "caption": caption},
                 files={"document": ("Aguila_propuesta.html", document, "text/html")},
             )
         return NotificationResult(
             outcome="PROVIDER_ACCEPTED" if ok else ("TIMEOUT_UNCERTAIN" if uncertain else "FAILED"),
-            provider_message_id=mid, error=err,
+            provider_message_id=mid,
+            error=err,
         )
 
     def send_report(self, bundle: RenderedReportBundle) -> NotificationResult:
@@ -337,10 +341,14 @@ class TelegramHttpChannel:
                 elif err_mg:
                     warnings.append(err_mg)
 
+        required_parts = {"card_png", "summary_text", "html_report"}
+        if bundle.photo_attachments:
+            required_parts.add("evidence_photos")
+        complete = required_parts.issubset(sent_parts)
         return NotificationResult(
-            outcome="PROVIDER_ACCEPTED" if ok_doc else ("TIMEOUT_UNCERTAIN" if doc_timeout else "FAILED"),
+            outcome="PROVIDER_ACCEPTED" if complete else ("TIMEOUT_UNCERTAIN" if (doc_timeout and not ok_doc) else "FAILED"),
             provider_message_id=card_msg_id,
-            error="; ".join(warnings) if warnings else None,
+            error="; ".join(warnings) if warnings else (None if complete else "Entrega parcial del informe."),
             latency_ms=(time.monotonic() - t0) * 1000.0,
             sent_parts=tuple(sent_parts),
         )

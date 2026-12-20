@@ -1,6 +1,7 @@
 """Evaluación semántica opcional por el nodo existente; nunca certifica cumplimiento."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aguila.domain.models import InspectionStepDefinition
 from aguila.domain.evidence import open_jpeg
 from aguila.backend.agent import restricted_remote_reply
+from aguila.backend.foundry import FoundryClient, legacy_enabled
 
 class VisualReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -109,20 +111,30 @@ def corroborates(step_code: str, description: str) -> bool:
 
 
 class VisualEvidenceService:
-    def __init__(self) -> None:
+    def __init__(self, foundry: FoundryClient | None = None) -> None:
+        self.foundry = foundry
         self.url = os.getenv("AGUILA_INFERENCE_URL", "").rstrip("/")
         self.token = os.getenv("AGUILA_INFERENCE_TOKEN", "").strip()
         self.model = os.getenv("AGUILA_VLM_MODEL", "").strip()
         # No activar ni elegir un proveedor/modelo implícitamente.
         self.enabled = os.getenv("VLM_DRY_RUN", "true").lower() == "false"
+        if foundry is not None or not legacy_enabled():
+            self.url = ""
+            self.token = ""
+        if foundry is not None:
+            self.model = foundry.agent_label("visual")
 
         self._reviews: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+
+    @property
+    def remote_configured(self) -> bool:
+        return self.foundry.configured if self.foundry else bool(self.url and self.model)
 
     async def audit_photo(self, photo: bytes, step: InspectionStepDefinition, room: str,
                           scope: tuple[str, str, str]) -> dict:
         if not self.enabled:
             return {"verdict": "OFF"}
-        if not self.url or not self.model:
+        if not self.remote_configured:
             return {"verdict": "UNAVAILABLE"}
         target = PHOTO_TARGETS.get(step.step_code, step.title)
         key = (scope, self.model, room, step.step_code, target, hashlib.sha256(photo).digest())
@@ -143,9 +155,13 @@ class VisualEvidenceService:
                              "images": [image]},
                         ],
                     }
-                    response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
-                    response.raise_for_status()
-                    return schema.model_validate_json(response.json()["message"]["content"])
+                    if self.foundry is not None:
+                        raw = await self.foundry.complete("visual", payload, timeout=9, max_output_tokens=300)
+                    else:
+                        response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
+                        response.raise_for_status()
+                        raw = response.json()["message"]["content"]
+                    return schema.model_validate_json(raw)
 
                 first = await read(RELEVANCE_PROMPT, PhotoRelevance,
                                    json.dumps({"objetivo": target}, ensure_ascii=False))
@@ -180,14 +196,16 @@ class VisualEvidenceService:
     ) -> dict[str, Any]:
         if not self.enabled:
             return unavailable("Modo manual/offline: no se ejecutó análisis visual del modelo.")
-        if not self.url or not self.model:
+        if not self.remote_configured:
             return unavailable("Modelo visual no configurado; deja el control pendiente.")
         if not rules:
             return unavailable("Sin reglas aplicables disponibles para el modelo; requiere revisión.")
         if extra_photos:
-            assessments = [
-                await self.evaluate(raw, step, rules) for raw in [photo, *extra_photos]
-            ]
+            captures = [photo, *extra_photos]
+            if self.foundry is not None:
+                assessments = await asyncio.gather(*(self.evaluate(raw, step, rules) for raw in captures))
+            else:
+                assessments = [await self.evaluate(raw, step, rules) for raw in captures]
             # Una vista favorable no compensa un indicio de falla ni una vista sin evaluar.
             priority = {"VISIBLE_NO_FINDING": 0, "NOT_EVALUABLE": 1, "POSSIBLE_FINDING": 2}
             worst = max(assessments, key=lambda a: priority[a["status"]])
@@ -223,10 +241,14 @@ class VisualEvidenceService:
             }
             headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
             timeout_s = 35.0
-            async with httpx.AsyncClient(timeout=timeout_s) as client:
-                response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
-                response.raise_for_status()
-            reply = VisualReply.model_validate_json(response.json()["message"]["content"])
+            if self.foundry is not None:
+                raw = await self.foundry.complete("visual", payload, timeout=10, max_output_tokens=700)
+            else:
+                async with httpx.AsyncClient(timeout=timeout_s) as client:
+                    response = await client.post(f"{self.url}/chat", headers=headers, json=payload)
+                    response.raise_for_status()
+                raw = response.json()["message"]["content"]
+            reply = VisualReply.model_validate_json(raw)
             safety = restricted_remote_reply(reply.summary)
             if safety:
                 return unavailable(safety)

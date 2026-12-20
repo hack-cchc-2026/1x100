@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from aguila.domain.models import InspectionStepDefinition, ObservationRecord
 from aguila.backend.agent import restricted_remote_reply
+from aguila.backend.foundry import FoundryClient, legacy_enabled
 from aguila.domain.remediation import (
     RemediationPlan,
     RemediationPlanner,
@@ -89,8 +90,10 @@ class RemediationAgentService:
         inference_url: str | None = None,
         inference_token: str | None = None,
         model_name: str | None = None,
+        foundry: FoundryClient | None = None,
     ) -> None:
         self.planner = planner
+        self.foundry = foundry
         self.inference_url = (
             inference_url if inference_url is not None else os.getenv("AGUILA_INFERENCE_URL", "")
         ).rstrip("/")
@@ -100,6 +103,15 @@ class RemediationAgentService:
         self.model_name = (
             model_name if model_name is not None else os.getenv("AGUILA_LLM_MODEL", "gemma4:e2b")
         ).strip() or "gemma4:e2b"
+        if foundry is not None or (inference_url is None and not legacy_enabled()):
+            self.inference_url = ""
+            self.inference_token = ""
+        if foundry is not None:
+            self.model_name = foundry.agent_label("remediation")
+
+    @property
+    def remote_configured(self) -> bool:
+        return self.foundry.configured if self.foundry else bool(self.inference_url)
 
     async def propose(
         self,
@@ -108,7 +120,7 @@ class RemediationAgentService:
         start: datetime,
     ) -> RemediationProposal:
         proposal = self.planner.propose_options(observation, step, start)
-        if not self.inference_url:
+        if not self.remote_configured:
             return proposal
         context = {
             "hallazgo": {
@@ -138,7 +150,8 @@ class RemediationAgentService:
         parsed = await self._chat(context, _ProposalText)
         if parsed is None:
             return proposal
-        texts = {t.option_id: _clean(t.justificacion) for t in parsed.opciones}
+        allowed = {option.option_id for option in proposal.opciones}
+        texts = {t.option_id: _clean(t.justificacion) for t in parsed.opciones if t.option_id in allowed}
         if not any(texts.values()):
             return proposal
         for opt in proposal.opciones:
@@ -156,7 +169,7 @@ class RemediationAgentService:
     ) -> tuple[RemediationPlan, str]:
         plan = self.planner.build_plan(observation, step, option_id, start)
         plan.resumen = default_plan_summary(plan)
-        if not self.inference_url:
+        if not self.remote_configured:
             return plan, "DETERMINISTIC_FALLBACK"
         context = {
             "opcion_elegida_por_persona": plan.titulo,
@@ -185,11 +198,14 @@ class RemediationAgentService:
             payload["think"] = False
         headers = {"Authorization": f"Bearer {self.inference_token}"} if self.inference_token else {}
         try:
-            async with httpx.AsyncClient(timeout=24.0) as client:
-                res = await client.post(f"{self.inference_url}/chat", headers=headers, json=payload)
-            if not res.is_success:
-                return None
-            content = (res.json().get("message") or {}).get("content", "")
+            if self.foundry is not None:
+                content = await self.foundry.complete("remediation", payload, timeout=12)
+            else:
+                async with httpx.AsyncClient(timeout=24.0) as client:
+                    res = await client.post(f"{self.inference_url}/chat", headers=headers, json=payload)
+                if not res.is_success:
+                    return None
+                content = (res.json().get("message") or {}).get("content", "")
             data = json.loads(content) if isinstance(content, str) else content
             return schema.model_validate(data)
         except (httpx.HTTPError, ValueError, TypeError) as exc:

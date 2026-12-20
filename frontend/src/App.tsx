@@ -210,8 +210,8 @@ export default function App({
     }
   }
 
-  function syncFetch(url: string, init?: RequestInit) {
-    return fetch(url, {...init, signal: AbortSignal.timeout(12000)});
+  function syncFetch(url: string, init?: RequestInit, timeoutMs = 12000) {
+    return fetch(url, {...init, signal: AbortSignal.timeout(timeoutMs)});
   }
 
   async function syncOutbox() {
@@ -265,7 +265,8 @@ export default function App({
             }
             r = await syncFetch(
               `/api/v1/sessions/${op.session_id}/controls/${op.instance_id}/evaluate`,
-              { method: "POST", body: fd }
+              { method: "POST", body: fd },
+              op.photo_blob || op.extra_photo_blobs?.length ? 45000 : 12000
             );
             if (!r.ok) {
               const errBody = await r.json().catch(() => ({}));
@@ -1093,7 +1094,10 @@ export default function App({
       const r = await fetch(`/api/v1/reports/${encodeURIComponent(reportId)}/send-telegram`, {
         method: "POST",
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const error = await r.json().catch(() => ({}));
+        throw new Error(typeof error.detail === "string" ? error.detail : `HTTP ${r.status}`);
+      }
       const res = await r.json();
       if (res.outcome === "PROVIDER_ACCEPTED") {
         setBanner({
@@ -1108,10 +1112,10 @@ export default function App({
       }
       loadInbox();
       loadDashboard(includeSeed);
-    } catch {
+    } catch (error) {
       setBanner({
-        kind: "danger",
-        text: "No se pudo contactar el backend para enviar a Telegram.",
+        kind: "warn",
+        text: error instanceof Error ? error.message : "No se pudo contactar el backend para enviar a Telegram.",
       });
     }
   }

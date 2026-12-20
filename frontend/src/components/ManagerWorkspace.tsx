@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { groupOpenObservations, ReworkPreview } from "./ReworkPreview";
 import {
+  BarListInteractive,
+  CategoryScaleBar,
+  ProgressCircle,
+  TrackerStrip,
+} from "./DesignPrimitives";
+import {
+  buildSlaCategorySegments,
+  buildSpecialtyBarRows,
+  buildUnitTracker,
+} from "../lib/analyticsLayout";
+import {
   AlertTriangle,
   BarChart3,
   Building2,
@@ -110,6 +121,7 @@ export function ManagerWorkspace({
   const [subTab, setSubTab] = useState<ManagerSubTab>("resumen");
   const [unitFilter, setUnitFilter] = useState<UnitFilter>("ALL");
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedSpecialty, setSelectedSpecialty] = useState<string | null>(null);
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [sendingReportId, setSendingReportId] = useState<string | null>(null);
   const [pendingDecision, setPendingDecision] = useState<PendingDecision | null>(
@@ -173,9 +185,30 @@ export function ManagerWorkspace({
   }, [dashboard, unitFilter]);
 
   const filteredPendingObs = useMemo(() => {
-    if (!selectedUnitId) return inboxPendingObs;
-    return inboxPendingObs.filter((o) => o.unit_id === selectedUnitId);
-  }, [inboxPendingObs, selectedUnitId]);
+    return inboxPendingObs.filter((o) => {
+      if (selectedUnitId && o.unit_id !== selectedUnitId) return false;
+      if (selectedSpecialty && o.specialty !== selectedSpecialty) return false;
+      return true;
+    });
+  }, [inboxPendingObs, selectedUnitId, selectedSpecialty]);
+
+  const specialtyRows = useMemo(
+    () => buildSpecialtyBarRows(dashboard?.by_specialty ?? [], formatSpecialtyName),
+    [dashboard]
+  );
+
+  const slaSegments = useMemo(
+    () =>
+      dashboard
+        ? buildSlaCategorySegments(dashboard.sla_breakdown)
+        : [],
+    [dashboard]
+  );
+
+  const unitTrackerItems = useMemo(
+    () => buildUnitTracker(dashboard?.unit_cards ?? []),
+    [dashboard]
+  );
 
   const slaByObsId = useMemo(() => {
     const map = new Map<
@@ -363,22 +396,45 @@ export function ManagerWorkspace({
 
           {/* 4 KPIs minimalistas ejecutivos */}
           <section className="kpi-strip" aria-label="Indicadores principales de obra">
-            <article className="kpi-tile">
-              <div className="kpi-tile-lbl">Unidades aptas</div>
-              <div className="kpi-tile-val">
-                {dashboard ? dashboard.kpis.ready_units : 0}
-                <span className="kpi-tile-den">
-                  /{dashboard ? dashboard.kpis.total_units : 0}
-                </span>
+            <article className="kpi-tile kpi-tile-with-ring">
+              <div className="kpi-tile-main">
+                <div className="kpi-tile-lbl">Unidades aptas</div>
+                <div className="kpi-tile-val">
+                  {dashboard ? dashboard.kpis.ready_units : 0}
+                  <span className="kpi-tile-den">
+                    /{dashboard ? dashboard.kpis.total_units : 0}
+                  </span>
+                </div>
+                <div className="kpi-tile-sub">
+                  {dashboard?.kpis.blocked_units
+                    ? `${dashboard.kpis.blocked_units} bloqueada(s) para entrega`
+                    : "Sin unidades bloqueadas"}
+                </div>
               </div>
-              <div className="kpi-tile-sub">
-                {dashboard?.kpis.blocked_units
-                  ? `${dashboard.kpis.blocked_units} bloqueada(s) para entrega`
-                  : "Sin unidades bloqueadas"}
-              </div>
+              <ProgressCircle
+                value={
+                  dashboard && dashboard.kpis.total_units > 0
+                    ? (dashboard.kpis.ready_units / dashboard.kpis.total_units) * 100
+                    : null
+                }
+                size={54}
+                strokeWidth={5}
+                tone={
+                  dashboard && dashboard.kpis.blocked_units > 0 ? "warn" : "ok"
+                }
+                ariaLabel={`Unidades aptas: ${dashboard ? dashboard.kpis.ready_units : 0} de ${dashboard ? dashboard.kpis.total_units : 0}`}
+              />
             </article>
 
-            <article className="kpi-tile">
+            <button
+              type="button"
+              className="kpi-tile kpi-tile-interactive"
+              onClick={() => {
+                setSelectedUnitId(null);
+                setSelectedSpecialty(null);
+                setSubTab("hallazgos");
+              }}
+            >
               <div className="kpi-tile-lbl">Hallazgos abiertos</div>
               <div className="kpi-tile-val">
                 {dashboard?.kpis.open_observations ?? inboxPendingObs.length}
@@ -398,9 +454,17 @@ export function ManagerWorkspace({
                 </span>{" "}
                 · {dashboard?.kpis.closed_verified ?? 0} cerrados
               </div>
-            </article>
+            </button>
 
-            <article className="kpi-tile">
+            <button
+              type="button"
+              className="kpi-tile kpi-tile-interactive"
+              onClick={() => {
+                setSelectedUnitId(null);
+                setSelectedSpecialty(null);
+                setSubTab("hallazgos");
+              }}
+            >
               <div className="kpi-tile-lbl">Plazos SLA</div>
               <div className="kpi-tile-val">
                 {dashboard?.kpis.overdue_sla ?? 0}
@@ -408,9 +472,17 @@ export function ManagerWorkspace({
               <div className="kpi-tile-sub">
                 vencidos · {dashboard?.kpis.due_soon_sla ?? 0} por vencer
               </div>
-            </article>
+            </button>
 
-            <article className="kpi-tile accent">
+            <button
+              type="button"
+              className="kpi-tile accent kpi-tile-interactive"
+              onClick={() => {
+                setSelectedUnitId(null);
+                setSelectedSpecialty(null);
+                setSubTab("hallazgos");
+              }}
+            >
               <div className="kpi-tile-lbl">Esperando tu firma</div>
               <div className="kpi-tile-val">
                 {dashboard?.kpis.awaiting_human_validation ??
@@ -421,88 +493,32 @@ export function ManagerWorkspace({
               <div className="kpi-tile-sub">
                 Antes vs. Después listo para validar
               </div>
-            </article>
+            </button>
           </section>
 
-          {/* Analítica minimalista (Especialidades + SLA) */}
+          {/* Analítica minimalista (Especialidades + SLA estilo Tremor) */}
           {dashboard && (
             <div className="analytics-grid">
               <section className="card" aria-label="Hallazgos por especialidad">
                 <div className="row-between" style={{ marginBottom: 10 }}>
                   <h2 style={{ margin: 0 }}>Carga por especialidad</h2>
-                  <span className="muted-text">Abiertos vs. cerrados</span>
+                  <span className="muted-text">Toca para filtrar</span>
                 </div>
-                {dashboard.by_specialty.every(
-                  (s) => s.open_count === 0 && s.closed_count === 0
-                ) ? (
+                {specialtyRows.length === 0 ? (
                   <p className="muted-text" style={{ margin: 0 }}>
                     Sin hallazgos registrados en el alcance actual.
                   </p>
                 ) : (
-                  <div className="spec-chart">
-                    {dashboard.by_specialty.map((sp) => {
-                      const total = sp.open_count + sp.closed_count;
-                      if (total === 0) return null;
-                      const maxTotal = Math.max(
-                        1,
-                        ...dashboard.by_specialty.map(
-                          (x) => x.open_count + x.closed_count
-                        )
-                      );
-                      const openCritW = (sp.critical_count / maxTotal) * 100;
-                      const openHighW =
-                        ((sp.open_count - sp.critical_count) / maxTotal) * 100;
-                      const closedW = (sp.closed_count / maxTotal) * 100;
-                      return (
-                        <div key={sp.specialty} className="spec-row">
-                          <div className="spec-row-head">
-                            <span>{formatSpecialtyName(sp.specialty)}</span>
-                            <span className="spec-nums">
-                              <strong>{sp.open_count}</strong> ab. ·{" "}
-                              {sp.closed_count} cerr.
-                              {sp.overdue_count > 0 && (
-                                <span className="text-danger-strong">
-                                  {" "}
-                                  · {sp.overdue_count} SLA venc.
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="spec-bar-track" aria-hidden="true">
-                            {openCritW > 0 && (
-                              <span
-                                className="spec-seg crit"
-                                style={{ width: `${openCritW}%` }}
-                              />
-                            )}
-                            {openHighW > 0 && (
-                              <span
-                                className="spec-seg high"
-                                style={{ width: `${openHighW}%` }}
-                              />
-                            )}
-                            {closedW > 0 && (
-                              <span
-                                className="spec-seg closed"
-                                style={{ width: `${closedW}%` }}
-                              />
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <div className="chart-legend">
-                      <span>
-                        <i className="dot crit" /> Crítico abierto
-                      </span>
-                      <span>
-                        <i className="dot high" /> Alto abierto
-                      </span>
-                      <span>
-                        <i className="dot closed" /> Cerrado verificado
-                      </span>
-                    </div>
-                  </div>
+                  <BarListInteractive
+                    rows={specialtyRows}
+                    activeKey={selectedSpecialty}
+                    onSelectRow={(spec) => {
+                      setSelectedUnitId(null);
+                      setSelectedSpecialty((prev) => (prev === spec ? null : spec));
+                      setSubTab("hallazgos");
+                      onRefreshInbox();
+                    }}
+                  />
                 )}
               </section>
 
@@ -515,48 +531,13 @@ export function ManagerWorkspace({
                 </div>
                 {(() => {
                   const s = dashboard.sla_breakdown;
-                  const totalSla =
-                    s.on_track + s.due_soon + s.overdue + s.no_sla;
-                  const pct = (v: number) =>
-                    totalSla > 0 ? Math.round((v / totalSla) * 100) : 0;
                   return (
                     <>
-                      <div className="sla-stacked-bar" aria-hidden="true">
-                        {totalSla === 0 ? (
-                          <span
-                            className="sla-seg neutral"
-                            style={{ width: "100%" }}
-                          />
-                        ) : (
-                          <>
-                            {s.on_track > 0 && (
-                              <span
-                                className="sla-seg ok"
-                                style={{ width: `${pct(s.on_track)}%` }}
-                              />
-                            )}
-                            {s.due_soon > 0 && (
-                              <span
-                                className="sla-seg warn"
-                                style={{ width: `${pct(s.due_soon)}%` }}
-                              />
-                            )}
-                            {s.overdue > 0 && (
-                              <span
-                                className="sla-seg danger"
-                                style={{ width: `${pct(s.overdue)}%` }}
-                              />
-                            )}
-                            {s.no_sla > 0 && (
-                              <span
-                                className="sla-seg neutral"
-                                style={{ width: `${pct(s.no_sla)}%` }}
-                              />
-                            )}
-                          </>
-                        )}
-                      </div>
-                      <div className="sla-stats-grid">
+                      <CategoryScaleBar
+                        segments={slaSegments}
+                        ariaLabel="Distribución de plazos SLA"
+                      />
+                      <div className="sla-stats-grid" style={{ marginTop: 12 }}>
                         <div className="sla-stat">
                           <span className="muted-text">En plazo</span>
                           <strong>{s.on_track}</strong>
@@ -626,6 +607,25 @@ export function ManagerWorkspace({
               </div>
             </div>
 
+            {unitTrackerItems.length > 0 && (
+              <div className="ag-unit-tracker-wrap">
+                <div className="ag-unit-tracker-head">
+                  <span>Mapa rápido de unidades</span>
+                  <span className="muted-text">Toca una unidad para revisar sus hallazgos</span>
+                </div>
+                <TrackerStrip
+                  items={unitTrackerItems}
+                  ariaLabel="Mapa rápido de estado por unidad"
+                  onSelect={(unit) => {
+                    setSelectedSpecialty(null);
+                    setSelectedUnitId(unit);
+                    setSubTab("hallazgos");
+                    onRefreshInbox();
+                  }}
+                />
+              </div>
+            )}
+
             {filteredUnits.length === 0 ? (
               <div className="empty-state" style={{ padding: "20px 12px" }}>
                 <p className="muted-text" style={{ margin: 0 }}>
@@ -659,29 +659,38 @@ export function ManagerWorkspace({
                         )}
                       </div>
 
-                      <div className="unit-card-bars">
-                        <div>
-                          <div className="unit-bar-lbl">
-                            <span>Completitud</span>
-                            <strong>{u.completeness_label}</strong>
+                      <div className="unit-card-bars-ring">
+                        <ProgressCircle
+                          value={u.compliance_pct}
+                          size={46}
+                          strokeWidth={4}
+                          tone={blocked ? "danger" : "ok"}
+                          ariaLabel={`Cumplimiento de ${u.unit_id}: ${u.compliance_label}`}
+                        />
+                        <div className="unit-card-bars">
+                          <div>
+                            <div className="unit-bar-lbl">
+                              <span>Completitud</span>
+                              <strong>{u.completeness_label}</strong>
+                            </div>
+                            <div className="thin-track">
+                              <div
+                                className="thin-fill dark"
+                                style={{ width: `${u.completeness_pct ?? 0}%` }}
+                              />
+                            </div>
                           </div>
-                          <div className="thin-track">
-                            <div
-                              className="thin-fill dark"
-                              style={{ width: `${u.completeness_pct ?? 0}%` }}
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="unit-bar-lbl">
-                            <span>Cumplimiento</span>
-                            <strong>{u.compliance_label}</strong>
-                          </div>
-                          <div className="thin-track">
-                            <div
-                              className="thin-fill ok"
-                              style={{ width: `${u.compliance_pct ?? 0}%` }}
-                            />
+                          <div>
+                            <div className="unit-bar-lbl">
+                              <span>Cumplimiento</span>
+                              <strong>{u.compliance_label}</strong>
+                            </div>
+                            <div className="thin-track">
+                              <div
+                                className="thin-fill ok"
+                                style={{ width: `${u.compliance_pct ?? 0}%` }}
+                              />
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -810,7 +819,16 @@ export function ManagerWorkspace({
                   className="btn btn-compact btn-ghost"
                   onClick={() => setSelectedUnitId(null)}
                 >
-                  Filtro: {selectedUnitId} ×
+                  Unidad: {selectedUnitId} ×
+                </button>
+              )}
+              {selectedSpecialty && (
+                <button
+                  type="button"
+                  className="btn btn-compact btn-ghost"
+                  onClick={() => setSelectedSpecialty(null)}
+                >
+                  Especialidad: {formatSpecialtyName(selectedSpecialty)} ×
                 </button>
               )}
               <button
@@ -836,7 +854,11 @@ export function ManagerWorkspace({
                 <h2>Bandeja al día</h2>
                 <p className="muted-text" style={{ margin: 0 }}>
                   No hay hallazgos pendientes de revisión humana
-                  {selectedUnitId ? ` en ${selectedUnitId}` : " en este momento"}.
+                  {selectedUnitId ? ` en ${selectedUnitId}` : ""}
+                  {selectedSpecialty
+                    ? ` para ${formatSpecialtyName(selectedSpecialty)}`
+                    : ""}
+                  {!selectedUnitId && !selectedSpecialty ? " en este momento" : ""}.
                 </p>
                 <button
                   type="button"
@@ -1129,7 +1151,7 @@ export function ManagerWorkspace({
                   className="btn btn-compact btn-ghost"
                   onClick={() => setSelectedUnitId(null)}
                 >
-                  Filtro: {selectedUnitId} ×
+                  Unidad: {selectedUnitId} ×
                 </button>
               )}
               <button
@@ -1202,6 +1224,11 @@ export function ManagerWorkspace({
                       </div>
                     </div>
 
+                    {rep.organization && (
+                      <div className="muted-text" style={{ marginTop: 8 }}>
+                        Orden de prioridades: {rep.organization.agent_version ?? "motor determinista local"}.
+                      </div>
+                    )}
                     <div className="metrics-grid" style={{ marginTop: 12 }}>
                       <div className="metric-box">
                         <div className="metric-val">
@@ -1578,9 +1605,14 @@ export function ManagerWorkspace({
                       </div>
                     </div>
                     <div className="row-gap">
-                      <span className="badge info">
-                        Puntaje: {String(sc.score)}/100
-                      </span>
+                      <ProgressCircle
+                        value={Number(sc.score ?? 0)}
+                        size={46}
+                        strokeWidth={4}
+                        tone={recTone}
+                        label={`${String(sc.score)}`}
+                        ariaLabel={`Puntaje subcontratista: ${String(sc.score)} de 100`}
+                      />
                       <span className={`badge ${recTone}`}>
                         {formatRecommendation(recKey)}
                       </span>

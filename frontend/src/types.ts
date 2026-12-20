@@ -247,6 +247,7 @@ export interface ReportVersion {
     tap_check?: (TapCheck & { instance_id: string }) | null;
   }>;
   scope_limitation_note: string;
+  organization?: { engine: "AZURE_FOUNDRY" | "DETERMINISTIC_FALLBACK"; agent_version?: string | null; ordered_observation_ids: string[]; ordered_pending_ids: string[] } | null;
   delivery_status: string;
   created_at: string;
   normative_exam?: Array<{

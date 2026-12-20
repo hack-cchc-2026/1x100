@@ -14,6 +14,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, Field
 
+from aguila.backend.foundry import FoundryClient, legacy_enabled
 from aguila.domain.normativa_catalog import (
     AVISO_EXAMEN_NORMATIVO,
     CDT_SOURCE_ID,
@@ -351,7 +352,7 @@ def _apply_safety_guardrails(
 
 
 class ConversationalAgentService:
-    """Orquesta un turno de voz/texto usando nodo GPU remoto con fallback determinista."""
+    """Orquesta voz, texto y fotos con el proveedor seleccionado y fallback determinista."""
 
     def __init__(
         self,
@@ -359,8 +360,10 @@ class ConversationalAgentService:
         inference_url: str | None = None,
         inference_token: str | None = None,
         model_name: str | None = None,
+        foundry: FoundryClient | None = None,
     ) -> None:
         self.catalog = catalog
+        self.foundry = foundry
         self.inference_url = (
             inference_url
             if inference_url is not None
@@ -376,11 +379,26 @@ class ConversationalAgentService:
             if model_name is not None
             else os.getenv("AGUILA_LLM_MODEL", "gemma4:e2b")
         ).strip() or "gemma4:e2b"
+        if foundry is not None or (inference_url is None and not legacy_enabled()):
+            self.inference_url = ""
+            self.inference_token = ""
+        if foundry is not None:
+            self.model_name = foundry.agent_label("conversation")
+
+    @property
+    def remote_configured(self) -> bool:
+        return self.foundry.configured if self.foundry else bool(self.inference_url)
+
+    @property
+    def stt_configured(self) -> bool:
+        return self.foundry.stt_configured if self.foundry else bool(self.inference_url)
 
     def status(self) -> dict[str, Any]:
         return {
             "rules_loaded": len(self.catalog.rules),
-            "remote_configured": bool(self.inference_url),
+            "remote_configured": self.remote_configured,
+            "stt_configured": self.stt_configured,
+            "provider": "foundry" if self.foundry else ("legacy" if self.inference_url else "offline"),
             "model": self.model_name,
         }
 
@@ -406,7 +424,7 @@ class ConversationalAgentService:
         transcript = transcript_text.strip()
 
         # Transcripción opcional vía nodo GTX 1660 si llegó audio sin texto.
-        if audio_bytes and not transcript and self.inference_url:
+        if audio_bytes and not transcript and self.stt_configured:
             t_stt = time.perf_counter()
             try:
                 transcript = await asyncio.wait_for(
@@ -417,7 +435,7 @@ class ConversationalAgentService:
             stt_ms = int(round((time.perf_counter() - t_stt) * 1000))
             trace.append(
                 AgentTraceStep(
-                    step="Transcripción de voz (Whisper)",
+                    step="Transcripción de voz",
                     detail=f'"{transcript[:90]}"' if transcript else "Sin voz inteligible detectada.",
                     status="ok" if transcript else "warn",
                     duration_ms=stt_ms,
@@ -498,7 +516,7 @@ class ConversationalAgentService:
                 update={"latency_ms": int(round((time.perf_counter() - t0) * 1000))}
             )
 
-        if self.inference_url:
+        if self.remote_configured:
             t_llm = time.perf_counter()
             chat_timeout = 48.0 if (images or image) else CHAT_TIMEOUT_S
             try:
@@ -516,13 +534,16 @@ class ConversationalAgentService:
                     ),
                     blocked_auto_close=blocked_close or _claims_auto_close(remote.speech_reply),
                 )
+                if self.foundry is not None and guarded.action != "OPEN_FINDING" and guarded.args:
+                    # A response to a query must not append model-generated notes to the inspection.
+                    guarded = guarded.model_copy(update={"args": {}})
                 return guarded.model_copy(
                     update={"latency_ms": int(round((time.perf_counter() - t0) * 1000))}
                 )
             trace.append(
                 AgentTraceStep(
                     step="Fallback local activado",
-                    detail="El nodo GPU no respondió a tiempo; resuelto en modo determinista.",
+                    detail="El agente remoto no respondió a tiempo; resuelto en modo determinista.",
                     status="warn",
                     duration_ms=llm_ms,
                 )
@@ -548,6 +569,8 @@ class ConversationalAgentService:
         )
 
     async def _remote_transcribe(self, audio_bytes: bytes, filename: str) -> str:
+        if self.foundry is not None:
+            return await self.foundry.transcribe(audio_bytes, filename, STT_TIMEOUT_S)
         try:
             async with httpx.AsyncClient(timeout=STT_TIMEOUT_S) as client:
                 res = await client.post(
@@ -572,8 +595,8 @@ class ConversationalAgentService:
         images: list[str] | None = None,
     ) -> AgentTurnResponse | None:
         all_images = list(images) if images else ([image] if image else [])
-        if len(all_images) > 1:
-            # El nodo admite un JPEG por mensaje. No inferir acciones a partir de un lote.
+        if len(all_images) > 1 and self.foundry is None:
+            # Compatibilidad con nodos anteriores que admitían una sola imagen.
             replies = []
             traces = []
             for index, encoded in enumerate(all_images, 1):
@@ -637,16 +660,19 @@ class ConversationalAgentService:
         timeout_s = 35.0 if all_images else 24.0
         try:
             t_req = time.perf_counter()
-            async with httpx.AsyncClient(timeout=timeout_s) as client:
-                res = await client.post(
-                    f"{self.inference_url}/chat",
-                    headers=self._auth_headers(),
-                    json=payload,
-                )
+            if self.foundry is not None:
+                role = "visual" if all_images else "conversation"
+                raw = await self.foundry.complete(role, payload, min(timeout_s, CHAT_TIMEOUT_S) if not all_images else timeout_s)
+                body = {"message": {"content": raw}}
+            else:
+                async with httpx.AsyncClient(timeout=timeout_s) as client:
+                    res = await client.post(
+                        f"{self.inference_url}/chat", headers=self._auth_headers(), json=payload,
+                    )
+                if not res.is_success:
+                    return None
+                body = res.json()
             req_ms = int(round((time.perf_counter() - t_req) * 1000))
-            if not res.is_success:
-                return None
-            body = res.json()
             if not isinstance(body, dict) or not isinstance(body.get("message"), dict):
                 return None
             message = body["message"]
@@ -685,7 +711,7 @@ class ConversationalAgentService:
             if all_images:
                 llm_detail += f" | {len(all_images)} JPEG adjunto(s) sin EXIF"
             llm_step = AgentTraceStep(
-                step="Consulta con foto" if all_images else "Inferencia GPU remota",
+                step="Consulta con foto" if all_images else "Inferencia remota",
                 detail=llm_detail,
                 status="ok",
                 duration_ms=int(round(total_duration / 1e6)) if total_duration > 0 else req_ms,

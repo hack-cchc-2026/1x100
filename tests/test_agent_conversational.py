@@ -103,6 +103,7 @@ def test_agent_turn_normative_query_finding_and_safety_guardrail(tmp_path: Path)
 def test_agent_turn_falls_back_cleanly_when_remote_llm_fails(
     tmp_path: Path, monkeypatch
 ) -> None:
+    monkeypatch.setenv("AGUILA_INFERENCE_PROVIDER", "legacy")
     monkeypatch.setenv("AGUILA_INFERENCE_URL", "http://127.0.0.1:59999")
     app = create_app(
         AppSettings(
@@ -308,6 +309,7 @@ def test_agent_turn_propagates_tap_summary_dsp_to_context_and_trace(
             },
         )
 
+    monkeypatch.setenv("AGUILA_INFERENCE_PROVIDER", "legacy")
     monkeypatch.setenv("AGUILA_INFERENCE_URL", "http://fake-node")
     monkeypatch.setattr(
         httpx,

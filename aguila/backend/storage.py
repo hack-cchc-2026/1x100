@@ -580,6 +580,19 @@ class AguilaV2Storage:
                 ),
             )
 
+    def lookup_report_request(self, session_id: str, operation_id: str) -> tuple[str, InspectionReportVersion] | None:
+        """Recover an emitted version before invoking an external agent on replay."""
+        with self._connect(read_only=True) as conn:
+            prior = conn.execute(
+                """SELECT request_hash, payload_json FROM report_requests
+                   JOIN inspection_reports USING(report_id)
+                   WHERE report_requests.session_id=? AND operation_id=?""",
+                (session_id, operation_id),
+            ).fetchone()
+        if prior is None:
+            return None
+        return prior["request_hash"], InspectionReportVersion.model_validate_json(prior["payload_json"])
+
     def save_report_version(
         self, report: InspectionReportVersion, operation_id: str, request_hash: str
     ) -> tuple[InspectionReportVersion, bool]:
@@ -687,15 +700,17 @@ class AguilaV2Storage:
             )
             return updated
 
-    def proposal_delivery(self, report_id: str, oid: str, destination: str,
-                          result: str | None = None) -> str:
+    def proposal_delivery(
+        self, report_id: str, oid: str, destination: str, result: str | None = None
+    ) -> str:
         """Reserva antes de enviar. Un corte deja la entrega pendiente de verificación."""
         with self._connect() as conn:
             if self._postgres is None:
                 conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT payload_json FROM inspection_reports WHERE report_id = ?"
-                + (" FOR UPDATE" if self._postgres else ""), (report_id,),
+                + (" FOR UPDATE" if self._postgres else ""),
+                (report_id,),
             ).fetchone()
             if not row:
                 return "STALE"
@@ -708,8 +723,10 @@ class AguilaV2Storage:
                 if previous and previous not in ("FAILED", "OFFLINE_LOCAL"):
                     return previous
             report.proposal_deliveries[key] = result or "TIMEOUT_UNCERTAIN"
-            conn.execute("UPDATE inspection_reports SET payload_json = ? WHERE report_id = ?",
-                         (report.model_dump_json(), report_id))
+            conn.execute(
+                "UPDATE inspection_reports SET payload_json = ? WHERE report_id = ?",
+                (report.model_dump_json(), report_id),
+            )
             return result or "RESERVED"
 
     # --- Observaciones e inspecciones existentes ---

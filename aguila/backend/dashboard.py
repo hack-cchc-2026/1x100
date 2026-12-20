@@ -346,7 +346,7 @@ def build_manager_dashboard(
         "unit_cards": unit_cards,
         "by_specialty": by_specialty,
         "priority_actions": priority_actions,
-        "recent_reports": [r.model_dump() for r in site_reports[:20]],
+        "recent_reports": [r.public_payload() for r in site_reports[:20]],
         "scorecards": scorecards_list,
         "total_suggested_retention_clp": total_retention,
         "scope_note": (

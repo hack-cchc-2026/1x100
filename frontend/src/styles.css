@@ -2466,3 +2466,10 @@ label:focus-within {
   display: grid;
   gap: 8px;
 }
+
+/* Aviso de modo demo (solo con AGUILA_DEMO_LOGIN=true en el servidor). */
+.demo-banner {
+  justify-content: center;
+  text-align: center;
+  margin: 0 0 var(--space-3);
+}

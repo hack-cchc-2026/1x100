@@ -75,7 +75,7 @@ def _decode_audio_16k(path: Path) -> Any:
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str
-    images: list[str] | None = Field(default=None, max_length=1)
+    images: list[str] | None = Field(default=None, max_length=4)
 
 class ChatRequest(BaseModel):
     model: str = "gemma4:e2b"

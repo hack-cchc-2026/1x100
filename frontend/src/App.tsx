@@ -5,7 +5,7 @@ import { ManagerWorkspace } from "./components/ManagerWorkspace";
 import { AppHeader, RoleGate, type AppRole } from "./components/RoleSelector";
 import { planInstanceId, type InspectionPlan } from "./lib/planRooms";
 import { compare, compareDistance } from "./lib/tapSpectrum";
-import { recordTap, type TapCaptureResult } from "./lib/audioTap";
+import { recordTap, TapRejectedError, type TapCaptureResult, type TapDecision } from "./lib/audioTap";
 import {
   selectOfflineStore,
   enqueueOp,
@@ -15,6 +15,9 @@ import {
   saveLocalSession,
   savePreload,
   updateOpState,
+  saveTapDraft,
+  loadTapDraft,
+  clearTapDraft,
 } from "./lib/idb";
 import { formatEvidenceKind, formatPhotoIssues } from "./lib/labels";
 import { processAndCheckPhoto, type ClientPhotoCheck } from "./lib/photoCheck";
@@ -650,6 +653,8 @@ export default function App({
         ...(tapCapture ? {
           local_comparison: tapCapture.comparison ?? "NO_REFERENCE",
           reference_id: tapCapture.referenceId ?? "",
+          ...(tapCapture.decision && tapCapture.comparison !== "NO_REFERENCE"
+            ? { tap_decision: tapCapture.decision } : {}),
         } : {}),
       },
       audio_blob: tapCapture?.wavBlob,
@@ -660,6 +665,8 @@ export default function App({
     });
 
     setSession(updatedSnap);
+    // El golpe ya quedó en la cola de envío: el borrador local ya no hace falta.
+    if (tapCapture) await clearTapDraft(ctrl.instance_id).catch(() => undefined);
     // Permitir continuar recorriendo la obra sin señal aunque lo capturado
     // permanezca pendiente de validación del servidor.
     const nextDraft = awaitingSync ? updatedControls.find((c) =>
@@ -710,6 +717,13 @@ export default function App({
       return [];
     });
     setTapCapture(null);
+    // Recuperar el golpe grabado y no enviado de este punto (sobrevive a recargar la app).
+    const draftInstance = activeCtrl?.instance_id;
+    if (draftInstance) {
+      void loadTapDraft<TapCaptureResult>(draftInstance).then((draft) => {
+        if (draft && currentKey.current === referenceKey) setTapCapture(draft);
+      }).catch(() => undefined);
+    }
     try {
       const saved = localStorage.getItem(referenceKey);
       setReference(saved ? JSON.parse(saved) : null);
@@ -725,7 +739,8 @@ export default function App({
     stopSpeaking();
     setRecording(true);
     setRecordingSecondsLeft(5);
-    setTapCapture(null);
+    // No borrar el golpe anterior: solo se reemplaza si la nueva grabación sirve.
+    const ctrlId = activeCtrl.instance_id;
     try {
       const res = await recordTap((sec) => setRecordingSecondsLeft(sec));
       if (currentKey.current !== referenceKey) return;
@@ -744,9 +759,16 @@ export default function App({
         DIFFERENT: "Sonido diferente a la referencia. Esta diferencia por sí sola no permite concluir que la cerámica esté mal instalada. Se recomienda una revisión adicional.",
         NO_REFERENCE: "Resultado no concluyente. Graba una referencia verificada del mismo paño y repite la prueba."
       }[comparison];
-      setTapCapture({...res, comparison, referenceId: baseline?.id, distance, message});
+      const captured: TapCaptureResult = {...res, comparison, referenceId: baseline?.id, distance, message};
+      setTapCapture(captured);
+      await saveTapDraft(ctrlId, captured).catch(() => undefined);
       setBanner({kind:comparison === "SIMILAR" ? "info" : "warn", text:message});
     } catch (error) {
+      if (error instanceof TapRejectedError) {
+        const kept = !calibrate && tapCapture ? " Se mantiene el golpe que ya tenías." : "";
+        setBanner({kind:"warn", text: `No se guardó esta grabación. ${error.message}${kept}`});
+        return;
+      }
       setBanner({kind:"warn", text: error instanceof DOMException
         ? "Revisa el permiso del micrófono y el almacenamiento local."
         : error instanceof Error ? error.message : "Captura interrumpida. Reintenta."});
@@ -754,6 +776,13 @@ export default function App({
       setRecording(false);
       setRecordingSecondsLeft(null);
     }
+  }
+
+  function handleTapDecision(decision: TapDecision) {
+    if (!tapCapture || !activeCtrl || tapCapture.comparison === "NO_REFERENCE") return;
+    const next = {...tapCapture, decision: tapCapture.decision === decision ? undefined : decision};
+    setTapCapture(next);
+    void saveTapDraft(activeCtrl.instance_id, next).catch(() => undefined);
   }
 
   function handleRemovePhoto(index: number) {
@@ -1097,6 +1126,7 @@ export default function App({
             onSpeakPrompt={speakSpanish}
             referenceReady={reference?.key === referenceKey && !!reference}
             onRecordTap={handleTapRecord}
+            onTapDecision={handleTapDecision}
             onPhotoPick={handlePhotoPick}
             onRemovePhoto={handleRemovePhoto}
             onPhysicalConfirmChange={setPhysicalConfirmed}

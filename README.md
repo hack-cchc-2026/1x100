@@ -18,7 +18,7 @@ Cifras verificadas en [`docs/PROBLEMA_PITCH.md`](docs/PROBLEMA_PITCH.md) y [`doc
 
 Roles en obra:
 
-- **Inspector / ITO en terreno:** convierte un plano PDF en pauta guiada por recinto en el celular, captura evidencia sin señal (hasta **4 fotos** validadas a `640 px`, prueba acústica FFT de **5 s** con **3 a 6 golpes**, voz y criterios normativos locales) y sincroniza sin duplicados.
+- **Inspector / ITO en terreno:** convierte un plano PDF en pauta guiada por recinto en el celular, captura evidencia sin señal (hasta **4 fotos** validadas a `640 px`, prueba acústica FFT de **5 s** con **3 a 5 golpes** a un palmo de la cerámica, voz y criterios normativos locales) y sincroniza sin duplicados.
 - **Encargado de Obra:** recibe informes versionados (`PARCIAL` o `COMPLETO`) que separan cobertura de cumplimiento (`A = C + O + P`), usa el agente de remediación para comparar opciones y valida cada cierre **Antes vs. Después** con firma humana obligatoria.
 - **Constructora (cliente económico):** reduce omisiones antes de entrega y consolida respaldo trazable frente a postventa y gestión de subcontratistas.
 
@@ -26,7 +26,7 @@ Roles en obra:
 
 1. Abre **https://aguila.feliperiquel.me** → toca **Abrir /app ahora** (`/app`) → **Inspector en terreno**.
 2. Carga el plano demo **`Plano_demo_Aguila_A101.pdf`** (`DEPTO-302`, revisión `C`, procesado 100% en el navegador sin subir el PDF), excluye la terraza sin protocolo y confirma **5 recintos y 9 controles**.
-3. En un control (por ejemplo baño / cerámica), captura hasta **4 fotos** validadas a `640 px`, realiza la prueba acústica de **5 s** (3 a 6 golpes contra referencia verificada) o consulta al copiloto con **Hablar con Águila** (con despliegue del razonamiento del agente). Puedes activar **Modo Avión** y seguir capturando.
+3. En un control (por ejemplo baño / cerámica), captura hasta **4 fotos** validadas a `640 px`, realiza la prueba acústica de **5 s** (3 a 5 golpes contra referencia verificada, con el celular a un palmo; el inspector marca si está de acuerdo y el resultado entra al informe) o consulta al copiloto con **Hablar con Águila** (con despliegue del razonamiento del agente). Puedes activar **Modo Avión** y seguir capturando.
 4. Sincroniza, cambia a **Encargado de Obra**, revisa el hallazgo, prueba **Proponer soluciones** (agente de remediación con presupuesto y plazo sobre el caso Los Boldos) y confirma o reabre el cierre con decisión humana explícita.
 
 ## Cómo lo construimos: propio vs. terceros
@@ -53,7 +53,7 @@ Roles en obra:
 - **Funciona hoy (verificado en pruebas):**
   - Backend `pytest`: **105 passed, 3 skipped** en modo SQLite local *(los 3 skipped corresponden a pruebas de integración PostgreSQL que corren al habilitar `AGUILA_TEST_POSTGRES_URL`)*.
   - Frontend Node 24 (`node --experimental-strip-types --test`): **33 pass, 0 fail** + `tsc --noEmit` + `npm run build`.
-  - PWA offline-first en `https://aguila.feliperiquel.me` (`aguila-shell-v22`, `Cache-Control: no-cache, no-store, must-revalidate` en `/sw.js` y `/index.html`), 114 criterios locales, 9 controles en `DEPTO-302`, hasta 4 fotos por control y por turno Gemma, prueba acústica de 5 s (3 a 6 golpes + telemetría DSP), entrecruce normativo, agente de remediación y traza de razonamiento en vivo.
+  - PWA offline-first en `https://aguila.feliperiquel.me` (`aguila-shell-v22`, `Cache-Control: no-cache, no-store, must-revalidate` en `/sw.js` y `/index.html`), 114 criterios locales, 9 controles en `DEPTO-302`, hasta 4 fotos por control y por turno Gemma, prueba acústica de 5 s (3 a 5 golpes + telemetría DSP, con decisión del inspector en el informe), entrecruce normativo, agente de remediación y traza de razonamiento en vivo.
 - **Pendiente para piloto productivo (post-hackathon):**
   - Migrar bóveda de fotos y audios desde disco local a bucket persistente (`GCS` / `Supabase Storage`) con respaldo y restauración probados.
   - Completar paridad de tablas de entrecruce normativo y remediación en `postgres.py` y activar pruebas reales de acceso con Supabase Auth en obra.

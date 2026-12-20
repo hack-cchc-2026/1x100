@@ -396,3 +396,55 @@ def test_phone_comparison_is_advisory_and_replayed(tmp_path: Path) -> None:
         assert client.post(route, data={**data, "reference_id": "ref_456"}, files=files).status_code == 409
         report = client.post(path+"/ses_sample/reports", json={}).json()
         assert report["findings"][0]["reference_id"] == "ref_123"
+
+
+def test_tap_suggestion_reaches_report_with_inspector_decision(tmp_path: Path) -> None:
+    """El golpe deja de ser solo un aviso: entra al informe con la decisión del inspector."""
+    with TestClient(_make_app(tmp_path)) as client:
+        path = "/api/v1/sessions"
+        snap = client.post(path, json={"session_id": "ses_tap_rep", "unit_id": "402",
+                                      "room_codes": ["BANO_PRINCIPAL"]}).json()
+        inst = snap["controls"][0]["instance_id"]
+        route = f"{path}/ses_tap_rep/controls/{inst}/evaluate"
+        files = {"audio": ("tap.wav", _wav_pcm16(), "audio/wav")}
+        data = {"op_id": "op_tap_rep", "outcome": "OBSERVED", "inspector_text": "Revisar paño",
+                "local_comparison": "DIFFERENT", "reference_id": "ref_9", "tap_decision": "REJECTED"}
+        res = client.post(route, data=data, files=files)
+        assert res.status_code == 201
+        check = res.json()["control"]["acoustic_check"]
+        assert check["comparison"] == "DIFFERENT"
+        assert check["inspector_decision"] == "REJECTED"
+        assert "Suena distinto" in check["comparison_text"]
+        assert "hueco" not in check["comparison_text"].lower()
+        assert res.json()["observation"]["tap_decision"] == "REJECTED"
+        # Cambiar la decisión con el mismo op_id es otro contenido: conflicto.
+        assert client.post(route, data={**data, "tap_decision": "ACCEPTED"}, files=files).status_code == 409
+
+        report = client.post(path + "/ses_tap_rep/reports", json={}).json()
+        assert report["acoustic_notice"] and "sugerencia" in report["acoustic_notice"]
+        [item] = report["acoustic_exam"]
+        assert item["instance_id"] == inst
+        assert item["inspector_decision"] == "REJECTED"
+        assert "no está de acuerdo" in item["decision_text"]
+        assert report["findings"][0]["tap_check"]["comparison"] == "DIFFERENT"
+
+
+def test_tap_decision_requires_comparison_with_reference(tmp_path: Path) -> None:
+    with TestClient(_make_app(tmp_path)) as client:
+        path = "/api/v1/sessions"
+        snap = client.post(path, json={"session_id": "ses_tap_nr", "unit_id": "402",
+                                      "room_codes": ["BANO_PRINCIPAL"]}).json()
+        inst = snap["controls"][0]["instance_id"]
+        route = f"{path}/ses_tap_nr/controls/{inst}/evaluate"
+        files = {"audio": ("tap.wav", _wav_pcm16(), "audio/wav")}
+        bad = client.post(route, data={"op_id": "op_nr", "outcome": "OBSERVED", "inspector_text": "x",
+                                       "local_comparison": "NO_REFERENCE", "tap_decision": "ACCEPTED"},
+                          files=files)
+        assert bad.status_code == 422
+        ok = client.post(route, data={"op_id": "op_nr2", "outcome": "OBSERVED", "inspector_text": "x",
+                                      "local_comparison": "NO_REFERENCE"}, files=files)
+        assert ok.status_code == 201
+        check = ok.json()["control"]["acoustic_check"]
+        assert check["comparison"] == "NO_REFERENCE" and check["inspector_decision"] is None
+        report = client.post(path + "/ses_tap_nr/reports", json={}).json()
+        assert "no se comparó" in report["acoustic_exam"][0]["comparison_text"]

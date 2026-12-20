@@ -10,6 +10,45 @@ import numpy as np
 from aguila.domain.models import AcousticTapResult
 
 MIN_RMS_ENERGY = 250.0
+
+# Distancia aproximada del celular a la cerámica, en una medida que el inspector
+# puede comprobar sin huincha: un palmo (mano abierta, del pulgar al meñique).
+TAP_DISTANCE_HINT = "Pon el celular a un palmo de la cerámica (mano abierta, del pulgar al meñique)."
+
+# Textos del golpe para el informe. Comparan con una referencia; no diagnostican.
+TAP_COMPARISON_TEXT = {
+    "SIMILAR": "Suena similar a la cerámica de referencia.",
+    "DIFFERENT": "Suena distinto a la cerámica de referencia. Conviene revisar.",
+    "NO_REFERENCE": "Golpe grabado sin cerámica de referencia: no se comparó.",
+}
+TAP_DECISION_TEXT = {
+    "ACCEPTED": "El inspector está de acuerdo con la sugerencia.",
+    "REJECTED": "El inspector no está de acuerdo con la sugerencia.",
+    None: "El inspector no revisó la sugerencia.",
+}
+TAP_REPORT_NOTICE = (
+    "El golpe compara el sonido de cada cerámica con una cerámica de referencia que el "
+    "inspector sabe firme. Es una sugerencia: no confirma ni descarta una falla de instalación."
+)
+
+
+def build_tap_check(
+    comparison: str,
+    decision: str | None,
+    reference_id: str | None,
+    audio_url: str,
+    recorded_at: str,
+) -> dict[str, object]:
+    """Resultado del golpe tal como queda en el control y en el informe."""
+    return {
+        "comparison": comparison,
+        "comparison_text": TAP_COMPARISON_TEXT[comparison],
+        "inspector_decision": decision,
+        "decision_text": TAP_DECISION_TEXT[decision] if comparison != "NO_REFERENCE" else "",
+        "reference_id": reference_id or None,
+        "audio_url": audio_url,
+        "recorded_at": recorded_at,
+    }
 CLIPPING_SAMPLE_THRESHOLD = 32700
 CLIPPING_RATIO_LIMIT = 0.01
 
@@ -52,8 +91,8 @@ def analyze_ceramic_tap_wav(wav_bytes: bytes) -> AcousticTapResult:
             confidence=0.2,
             clipping_detected=True,
             guidance_message=(
-                "Audio saturado (clipping detectado). Aleja el teléfono unos 20-30 cm "
-                "y vuelve a grabar el golpe durante 5 segundos."
+                "Audio saturado: el golpe sonó demasiado fuerte para el micrófono. "
+                "Aleja el celular a dos palmos de la cerámica y vuelve a grabar 5 segundos."
             ),
         )
 
@@ -68,8 +107,8 @@ def analyze_ceramic_tap_wav(wav_bytes: bytes) -> AcousticTapResult:
             confidence=0.2,
             clipping_detected=False,
             guidance_message=(
-                "Señal insuficiente o silencio detectado. Golpea la cerámica con firmeza "
-                "a 10-20 cm del micrófono y vuelve a grabar 5 segundos."
+                "Señal insuficiente o silencio detectado. Pon el celular a un palmo de la "
+                "cerámica, golpea con firmeza y vuelve a grabar 5 segundos."
             ),
         )
 

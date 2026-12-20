@@ -35,7 +35,7 @@ Buscamos dos constructoras para un piloto de 60 días. Queremos medir cuántos c
 | Tiempo propuesto | Acción del equipo | Qué debe ver el jurado |
 |---|---|---|
 | 0–20 s | Inspector, DEPTO-302, A101, revisión C. Revisar los nombres y excluir la terraza sin protocolo. | Cinco recintos y nueve controles. La terraza se declara fuera de alcance. |
-| 20–45 s | Consultar por voz con señal (`Hablar con Águila`). En modo avión, registrar hasta 4 fotos validadas a `640 px` y 3 a 6 golpes en 5 s sobre la palmeta, con referencia ya preparada. | El progreso queda local y se muestra el razonamiento del agente. Un indicio acústico requiere criterio del inspector. |
+| 20–45 s | Consultar por voz con señal (`Hablar con Águila`). En modo avión, registrar hasta 4 fotos validadas a `640 px` y 3 a 5 golpes en 5 s sobre la palmeta con el celular a un palmo (mano abierta), con referencia ya preparada. Marcar **De acuerdo** o **No estoy de acuerdo** con la sugerencia. | El progreso queda local y se muestra el razonamiento del agente. Un indicio acústico requiere criterio del inspector. La app dice "Suena similar" o "Suena distinto" y la decisión del inspector entra al informe. |
 | 45–60 s | Restablecer señal, sincronizar y mostrar los pendientes. | Distinguir cobertura de cumplimiento. Verificar que el registro no se duplica. |
 | 60–75 s | Como encargado, abrir Proponer soluciones sobre el caso preparado, comparar costo y plazo y elegir una opción. | Queda un plan seleccionado y el hallazgo sigue abierto. |
 | 75–90 s | Comparar antes y después en el caso de reparación preparado. Confirmar o reabrir con motivo. | Una persona toma la decisión final. Mostrar Desempeño si sobra tiempo. |
@@ -46,7 +46,7 @@ Buscamos dos constructoras para un piloto de 60 días. Queremos medir cuántos c
 
 - **Sin voz.** Usar el texto o los botones. Explicar si respondió el motor de reglas. No presentar una respuesta local como inferencia de Gemma.
 - **Sin red.** Mantener la pestaña y el perfil abiertos. Registrar localmente. No borrar datos del navegador. Para mostrar el cierre, usar el caso sincronizado o una grabación identificada.
-- **Sin referencia o con ruido.** Repetir en condiciones comparables o dejar el control pendiente. No asegurar desprendimiento por un sonido.
+- **Sin referencia o con ruido.** Repetir en condiciones comparables o dejar el control pendiente. Si la app no acepta la grabación, explica el motivo (pocos golpes, golpe muy fuerte o golpes dispares) y conserva el golpe anterior. No asegurar desprendimiento por un sonido.
 - **Sin conexión al servidor.** Mostrar la guía y la grabación de respaldo, si está lista. La grabación final no forma parte de este paquete.
 
 ## 2B. Los Boldos ante el jurado
@@ -116,7 +116,7 @@ La [investigación de Buildings sobre impactos en cerámicas](https://www.mdpi.c
 | React, TypeScript, Vite, PDF.js | La PWA procesa rótulos de PDF y conserva el alcance de la visita. | Sin OCR ni medición de superficies. Corregir etiquetas manualmente. |
 | IndexedDB y service worker | Mantienen pauta y operaciones pendientes después de precargar (`aguila-shell-v22` con `Cache-Control: no-cache`). | La voz remota y la bandeja compartida requieren conectividad. |
 | Gemma 4 E2B, Ollama y faster-whisper | El nodo externo transcribe voz, procesa texto, telemetría acústica (`tap_summary`) y hasta 4 fotos (`768 px` en VLM) con guardrails (`AGENTE_VISUAL_VALIDACION.md`), trazas `reasoning_steps` y reglas de respaldo. | El chequeo visual remoto requiere `VLM_DRY_RUN=false` en servidor (`true` por defecto en el repo) y no certifica conformidad por sí solo. Florence queda fuera por decisión del equipo. |
-| Comparación acústica local | Ventana de 5 s (descarta 250 ms iniciales en capturas `>= 4 s`), 3 a 6 golpes consistentes contra referencia y resumen DSP enviado al copiloto. | La prueba es experimental. La decisión de conformidad corresponde al inspector. |
+| Comparación acústica local | Ventana de 5 s (descarta 250 ms iniciales en capturas `>= 4 s`), 3 a 5 golpes contra referencia (se usan los 3 más parejos), resumen DSP enviado al copiloto y golpe no enviado guardado en el equipo. El informe incluye la prueba de golpe con la decisión del inspector. | La prueba es experimental y solo sugiere. La decisión de conformidad corresponde al inspector. |
 | Catálogo y entrecruce | 114 criterios locales, incluidos 111 borradores y tres referencias CDT. La sugerencia requiere revisión. | La regla OGUC-A21 conserva el diámetro pendiente de interpretación profesional. No certifica cumplimiento. |
 | Planificador | Playbooks y cálculo determinista de recursos, costos y plazos. | Las cifras son ejemplos. En desarrollo se pueden simular días hábiles durante el fin de semana. |
 | FastAPI y datos | SQLite por defecto y alternativa PostgreSQL por obra. Notificaciones simuladas en la demo. | Confirmar el motor desplegado. La migración no mueve fotografías ni audios al almacenamiento de objetos. |

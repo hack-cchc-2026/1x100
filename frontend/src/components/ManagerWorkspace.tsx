@@ -226,6 +226,9 @@ export function ManagerWorkspace({
                       {{SIMILAR: "Sonido similar", DIFFERENT: "Sonido distinto, revisar",
                         NO_REFERENCE: "Audio sin referencia"}[obs.local_comparison]}
                       {obs.reference_id && <small> · {obs.reference_id}</small>}
+                      {obs.tap_decision && obs.local_comparison !== "NO_REFERENCE" && (
+                        <> · {obs.tap_decision === "ACCEPTED" ? "El inspector está de acuerdo" : "El inspector no está de acuerdo"}</>
+                      )}
                     </div>
                   )}
                   {obs.acoustic_classification && (
@@ -500,6 +503,27 @@ export function ManagerWorkspace({
                         title={`${item.room_label || formatRoomName(item.room_code, protocols)} · ${item.title}`}
                       />
                     ))}
+                  </details>
+                )}
+
+                {!!rep.acoustic_exam?.length && (
+                  <details style={{ marginTop: 16 }}>
+                    <summary>
+                      Prueba de golpe en cerámicas ·{" "}
+                      {rep.acoustic_exam.filter((t) => t.comparison === "DIFFERENT").length} suena distinto ·{" "}
+                      {rep.acoustic_exam.filter((t) => t.comparison === "SIMILAR").length} suena similar
+                    </summary>
+                    {rep.acoustic_notice && <p className="norm-notice">{rep.acoustic_notice}</p>}
+                    <ul className="tap-report-list">
+                      {rep.acoustic_exam.map((item) => (
+                        <li key={item.instance_id}>
+                          <strong>{item.room_label || formatRoomName(item.room_code, protocols)} · {item.title}</strong>
+                          <br />
+                          {item.comparison_text}
+                          {item.decision_text && <> {item.decision_text}</>}
+                        </li>
+                      ))}
+                    </ul>
                   </details>
                 )}
 

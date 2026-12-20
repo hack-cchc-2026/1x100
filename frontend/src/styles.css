@@ -2426,3 +2426,26 @@ label:focus-within {
   flex-direction: column;
   font-weight: 500;
 }
+
+/* Decisión del inspector sobre la sugerencia del golpe */
+.tap-decision {
+  margin-top: 8px;
+}
+
+.tap-decision-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tap-decision-buttons .btn {
+  min-height: 48px;
+  flex: 1 1 140px;
+}
+
+.tap-report-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}

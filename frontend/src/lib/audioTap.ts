@@ -1,7 +1,26 @@
-import { fingerprint, summarizeSpectrum } from "./tapSpectrum";
+import { analyzeTaps, summarizeSpectrum, type TapRejection } from "./tapSpectrum";
 
 export const TAP_DURATION_MS = 5000;
 export const TAP_DURATION_SECONDS = 5;
+
+/** Distancia aproximada, comprobable sin huincha (mismo texto que el backend). */
+export const TAP_DISTANCE_HINT = "Pon el celular a un palmo de la cerámica (mano abierta, del pulgar al meñique).";
+
+/** Explica por qué no sirvió una grabación y qué hacer, en palabras simples. */
+export const TAP_REJECTION_MESSAGE: Record<TapRejection, string> = {
+  TOO_SHORT: "La grabación salió muy corta. Vuelve a grabar los 5 segundos completos.",
+  SATURATED: "El golpe sonó demasiado fuerte para el micrófono. Aleja el celular a dos palmos de la cerámica y vuelve a grabar.",
+  TOO_FEW: "Se escucharon menos de 3 golpes. Pon el celular a un palmo de la cerámica y da 3 a 5 golpes firmes, separados.",
+  UNEVEN: "Los golpes sonaron muy distintos entre sí. Golpea siempre en el mismo punto, con la misma fuerza, y vuelve a grabar.",
+};
+
+export class TapRejectedError extends Error {
+  constructor(public readonly rejection: TapRejection) {
+    super(TAP_REJECTION_MESSAGE[rejection]);
+  }
+}
+
+export type TapDecision = "ACCEPTED" | "REJECTED";
 
 export interface TapCaptureResult {
   wavBlob: Blob;
@@ -14,6 +33,10 @@ export interface TapCaptureResult {
   lowBandRatio?: number;
   centroidHz?: number;
   durationSeconds?: number;
+  /** Lo que el inspector opina de la sugerencia (la app sugiere, la persona decide). */
+  decision?: TapDecision;
+  /** Cuantos golpes se detectaron en la grabación. */
+  taps?: number;
 }
 
 function encodeWavPcm16(samples: Float32Array, sampleRate: number): Blob {
@@ -80,18 +103,16 @@ export async function recordTap(
       samples.set(c, offset);
       offset += c.length;
     }
-    const profile = fingerprint(samples, ctx.sampleRate);
-    if (!profile) {
-      throw new Error(
-        "Resultado no concluyente. Repite la prueba en mejores condiciones con 3 a 5 golpes separados en 5 segundos."
-      );
-    }
+    const analysis = analyzeTaps(samples, ctx.sampleRate);
+    if ("rejection" in analysis) throw new TapRejectedError(analysis.rejection);
+    const profile = analysis.profile;
     const summary = summarizeSpectrum(profile);
     return {
       wavBlob: encodeWavPcm16(samples, ctx.sampleRate),
       profile,
       rate: ctx.sampleRate,
       message: "Golpes registrados.",
+      taps: analysis.taps,
       lowBandRatio: summary.lowBandRatio,
       centroidHz: summary.centroidHz,
       durationSeconds: TAP_DURATION_SECONDS,

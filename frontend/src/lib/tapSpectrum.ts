@@ -60,14 +60,23 @@ export function summarizeSpectrum(profile: number[]): { lowBandRatio: number; ce
   };
 }
 
-export function fingerprint(audio: Float32Array, rate: number): number[] | null {
-  if (!Number.isFinite(rate) || rate < 16000 || audio.length < rate) return null;
+/** Motivo por el que una grabación no sirve para comparar. */
+export type TapRejection = "TOO_SHORT" | "SATURATED" | "TOO_FEW" | "UNEVEN";
+
+/** Cuantos golpes se usan como maximo para elegir los 3 mas parejos. */
+const MAX_TAPS_CONSIDERED = 10;
+
+export function analyzeTaps(
+  audio: Float32Array,
+  rate: number
+): { profile: number[]; taps: number } | { rejection: TapRejection; taps: number } {
+  if (!Number.isFinite(rate) || rate < 16000 || audio.length < rate) return { rejection: "TOO_SHORT", taps: 0 };
   const frame = Math.round(rate * 0.01);
   const levels: number[] = [];
   for (let i = 0; i + frame <= audio.length; i += frame) {
     let sum = 0;
     for (let j = i; j < i + frame; j++) {
-      if (!Number.isFinite(audio[j]) || Math.abs(audio[j]) >= 0.999) return null;
+      if (!Number.isFinite(audio[j]) || Math.abs(audio[j]) >= 0.999) return { rejection: "SATURATED", taps: 0 };
       sum += audio[j] ** 2;
     }
     levels.push(Math.sqrt(sum / frame));
@@ -82,23 +91,26 @@ export function fingerprint(audio: Float32Array, rate: number): number[] | null 
     const start = Math.max(0, Math.floor(i * frame - N / 3));
     if (start + N > audio.length) break;
     const profile = spectrum(audio, start, rate);
-    if (!profile) return null;
+    if (!profile) return { rejection: "TOO_FEW", taps: profiles.length };
     profiles.push(profile);
     i += 24;
   }
-  if (profiles.length < 3 || profiles.length > 6) return null;
-  if (profiles.length === 3) {
-    const mean = meanProfile(profiles);
-    if (profiles.some(p => compare(mean, p) === "DIFFERENT")) return null;
-    return mean;
+  const taps = profiles.length;
+  if (taps < 3) return { rejection: "TOO_FEW", taps };
+  // Con mas golpes de lo pedido no se descarta la grabacion: se eligen los 3 mas parejos.
+  const pool = profiles.slice(0, MAX_TAPS_CONSIDERED);
+  if (pool.length === 3) {
+    const mean = meanProfile(pool);
+    if (pool.some(p => compare(mean, p) === "DIFFERENT")) return { rejection: "UNEVEN", taps };
+    return { profile: mean, taps };
   }
 
   let bestMean: number[] | null = null;
   let bestMaxDist = Infinity;
-  for (let a = 0; a < profiles.length - 2; a++) {
-    for (let b = a + 1; b < profiles.length - 1; b++) {
-      for (let c = b + 1; c < profiles.length; c++) {
-        const subset = [profiles[a], profiles[b], profiles[c]];
+  for (let a = 0; a < pool.length - 2; a++) {
+    for (let b = a + 1; b < pool.length - 1; b++) {
+      for (let c = b + 1; c < pool.length; c++) {
+        const subset = [pool[a], pool[b], pool[c]];
         const mean = meanProfile(subset);
         const maxDist = Math.max(...subset.map(p => compareDistance(mean, p)));
         if (maxDist < bestMaxDist) {
@@ -108,8 +120,13 @@ export function fingerprint(audio: Float32Array, rate: number): number[] | null 
       }
     }
   }
-  if (!bestMean || bestMaxDist > 0.25) return null;
-  return bestMean;
+  if (!bestMean || bestMaxDist > 0.25) return { rejection: "UNEVEN", taps };
+  return { profile: bestMean, taps };
+}
+
+export function fingerprint(audio: Float32Array, rate: number): number[] | null {
+  const result = analyzeTaps(audio, rate);
+  return "profile" in result ? result.profile : null;
 }
 
 export function compare(reference: number[], sample: number[]) {

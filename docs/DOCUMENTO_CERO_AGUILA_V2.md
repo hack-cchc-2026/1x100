@@ -84,7 +84,7 @@ Ver metodología, fuentes, preguntas al mentor y supuestos en [FUNDAMENTACION_PR
 
 ## 5. Arquitectura Técnica de 2 Capas (Sin Servidor Central en Obra)
 
-1. **Capa 1 — Offline-First (Celular gama media-baja):** guía por voz nativa (`Web Speech API`), validación de nitidez/brillo on-device (Laplaciano 2D a `640 px`), análisis acústico FFT de 5 s (3 a 6 golpes) sobre cerámica y cola offline. Funciona en subterráneo -3 o piso 24 sin señal.
+1. **Capa 1 — Offline-First (Celular gama media-baja):** guía por voz nativa (`Web Speech API`), validación de nitidez/brillo on-device (Laplaciano 2D a `640 px`), análisis acústico FFT de 5 s (3 a 5 golpes) sobre cerámica y cola offline. Funciona en subterráneo -3 o piso 24 sin señal.
 2. **Capa 2 — Backend Modular FastAPI + SQLite WAL + Outbox:** cruza contratos activos YAML, comprime evidencia JPEG (`< 150 KB`), gestiona notificaciones con TTL anti-ráfaga (`120 s`), bloquea/libera unidades y genera el Acta de Recepción exportable a iConstruye/ERP. *(VLM externo desactivado por defecto con `VLM_DRY_RUN=true`.)*
 
 ---

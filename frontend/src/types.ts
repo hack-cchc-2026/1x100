@@ -117,6 +117,18 @@ export interface ControlInstance {
   evidence_urls: Record<string, string>;
   deferred_reason: string;
   normative_checks?: NormativeCheckResult[];
+  acoustic_check?: TapCheck | null;
+}
+
+/** Golpe comparado con la referencia y decisión del inspector (sugerencia, no dictamen). */
+export interface TapCheck {
+  comparison: "SIMILAR" | "DIFFERENT" | "NO_REFERENCE";
+  comparison_text: string;
+  inspector_decision: "ACCEPTED" | "REJECTED" | null;
+  decision_text: string;
+  reference_id?: string | null;
+  audio_url?: string;
+  recorded_at?: string;
 }
 
 export interface SessionMetrics {
@@ -146,6 +158,7 @@ export interface Observation {
   acoustic_classification: string | null;
   local_comparison?: "SIMILAR" | "DIFFERENT" | "NO_REFERENCE" | null;
   reference_id?: string | null;
+  tap_decision?: "ACCEPTED" | "REJECTED" | null;
   evidence_before_url: string;
   evidence_after_url: string;
   evidence_pending: boolean;
@@ -198,6 +211,7 @@ export interface ReportVersion {
     contract_code: string | null;
     clause_ref: string | null;
     normative_checks?: NormativeCheckResult[];
+    tap_check?: (TapCheck & { instance_id: string }) | null;
   }>;
   scope_limitation_note: string;
   delivery_status: string;
@@ -213,6 +227,15 @@ export interface ReportVersion {
   }>;
   normative_summary?: Partial<Record<NormativeOutcome, number>>;
   normative_notice?: string | null;
+  acoustic_exam?: Array<TapCheck & {
+    instance_id: string;
+    room_code: string;
+    room_label?: string | null;
+    step_code: string;
+    title: string;
+    control_state: string;
+  }>;
+  acoustic_notice?: string | null;
 }
 
 export interface SessionSnapshot {

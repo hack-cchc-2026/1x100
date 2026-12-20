@@ -36,7 +36,7 @@ La actividad 4.3.5 tiene cero días de holgura en el programa. La recepción int
 
 ## Qué mostrar al jurado
 
-🟢 **Recorrido preparado.** Precargar la visita (`aguila-shell-v22`), registrar hasta 4 fotos validadas a `640 px`, realizar la prueba acústica de 5 s (3 a 6 golpes) y mostrar un caso de cierre autorizado. Identificar los datos simulados, incluidos los de desempeño de subcontratistas. Las fotos del baño y el banco de [16 fotos de muestra de fallas](../../data/demo/fotos-muestra-fallas/README.md) sirven para ensayar la captura.
+🟢 **Recorrido preparado.** Precargar la visita (`aguila-shell-v22`), registrar hasta 4 fotos validadas a `640 px`, realizar la prueba acústica de 5 s (3 a 5 golpes, celular a un palmo) y marcar si el inspector está de acuerdo y mostrar un caso de cierre autorizado. Identificar los datos simulados, incluidos los de desempeño de subcontratistas. Las fotos del baño y el banco de [16 fotos de muestra de fallas](../../data/demo/fotos-muestra-fallas/README.md) sirven para ensayar la captura.
 
 🟡 **Pendiente de validar.** La prueba acústica entrega un indicio DSP (`tap_summary`) que revisa el inspector. Gemma 4 E2B es el modelo elegido y Whisper transcribe la voz. El análisis visual multi-foto (hasta 4 fotos escaladas a `768 px` con guardrails en [`AGENTE_VISUAL_VALIDACION.md`](../AGENTE_VISUAL_VALIDACION.md)) se activa en servidor mediante `VLM_DRY_RUN=false` (`true` por defecto en el repo); verificar siempre en `/api/v1/health` si la instancia en vivo responde en modo visual remoto antes de afirmarlo en sala. Los precios y ahorros son hipótesis del piloto.
 

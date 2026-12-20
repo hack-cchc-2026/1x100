@@ -12,6 +12,8 @@ CaptureMode = Literal[
     "GUIDED_PHYSICAL_AND_PHOTO",
 ]
 LocalComparison = Literal["SIMILAR", "DIFFERENT", "NO_REFERENCE"]
+# Decisión del inspector sobre la sugerencia del golpe (la persona confirma; la app sugiere).
+TapDecision = Literal["ACCEPTED", "REJECTED"]
 EvidenceKind = Literal["AUDIO_TAP", "PHOTO", "PHYSICAL_CONFIRM"]
 Specialty = Literal[
     "REVESTIMIENTOS",
@@ -263,6 +265,7 @@ class ObservationRecord(BaseModel):
     acoustic_classification: AcousticClassification | None = None
     local_comparison: LocalComparison | None = None
     reference_id: str | None = None
+    tap_decision: TapDecision | None = None
     inspector_note: str = ""
     closure_note: str = ""
     created_at: str
@@ -315,6 +318,8 @@ class ControlInstance(BaseModel):
     exception_authorized_by: str = ""
     # Último examen normativo de referencia del control (sugerencias, no dictamen).
     normative_checks: list[dict[str, object]] = Field(default_factory=list)
+    # Último golpe comparado con la referencia y la decisión del inspector.
+    acoustic_check: dict[str, object] | None = None
     updated_at: str
 
 
@@ -398,6 +403,9 @@ class InspectionReportVersion(BaseModel):
     normative_exam: list[dict[str, object]] = Field(default_factory=list)
     normative_summary: dict[str, int] = Field(default_factory=dict)
     normative_notice: str | None = None
+    # Golpe por control: sugerencia comparada con la referencia y decisión del inspector.
+    acoustic_exam: list[dict[str, object]] = Field(default_factory=list)
+    acoustic_notice: str | None = None
 
 
 class HumanReviewDecision(BaseModel):

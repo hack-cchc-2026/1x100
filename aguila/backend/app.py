@@ -43,7 +43,7 @@ from aguila.backend.notifier import (
 from aguila.backend.normativa import build_normativa_router
 from aguila.backend.reporting import ReceptionReportBuilder
 from aguila.backend.storage import AguilaV2Storage
-from aguila.domain.acoustic import analyze_ceramic_tap_wav
+from aguila.domain.acoustic import TAP_REPORT_NOTICE, analyze_ceramic_tap_wav, build_tap_check
 from aguila.domain.analyzer import DeterministicOfflineAnalyzer, VlmAnalyzer
 from aguila.domain.evidence import EvidenceVault, evaluate_photo_quality
 from aguila.domain.remediation import (
@@ -60,6 +60,7 @@ from aguila.domain.loaders import (
 from aguila.domain.models import (
     AcousticClassification,
     LocalComparison,
+    TapDecision,
     ContractsConfig,
     ControlAttempt,
     ControlInstance,
@@ -607,6 +608,7 @@ def create_app(
         acoustic_classification: AcousticClassification | None = Form(default=None),
         local_comparison: LocalComparison | None = Form(default=None),
         reference_id: str = Form(default="", max_length=100),
+        tap_decision: TapDecision | None = Form(default=None),
         exception_authorized_by: str = Form(default=""),
         observation_id: str = Form(default=""),
         normative_inputs: str = Form(default="", max_length=8000),
@@ -655,6 +657,8 @@ def create_app(
                 raise HTTPException(422, "Comparación sin evidencia o referencia incompatible.")
         elif reference_id:
             raise HTTPException(422, "Referencia sin comparación.")
+        if tap_decision and local_comparison not in ("SIMILAR", "DIFFERENT"):
+            raise HTTPException(422, "Solo se acepta o rechaza un golpe comparado con su referencia.")
 
         hasher = hashlib.sha256()
         meta_canon = json.dumps(
@@ -682,6 +686,8 @@ def create_app(
             )
         if local_comparison:
             hasher.update(json.dumps([local_comparison, reference_id]).encode())
+        if tap_decision:
+            hasher.update(json.dumps(["tap_decision", tap_decision]).encode())
         hasher.update(audio_bytes)
         hasher.update(photo_bytes)
         for eb in extra_photo_bytes:
@@ -734,6 +740,7 @@ def create_app(
         photo_quality_dict: dict[str, object] | None = None
         photo_rejected = False
         acoustic_result_dict: dict[str, object] | None = None
+        acoustic_check: dict[str, object] | None = inst.acoustic_check
         detected_acoustic = acoustic_classification
 
         if photo_reviews:
@@ -784,6 +791,12 @@ def create_app(
                 provided_kinds.add("AUDIO_TAP")
                 evidence_urls["AUDIO_TAP"] = saved_wav.relative_url
                 evidence_ids.append(saved_wav.file_id)
+                if local_comparison:
+                    acoustic_check = build_tap_check(
+                        local_comparison, tap_decision, reference_id,
+                        saved_wav.relative_url, captured_ts,
+                    )
+                    ai_indication["tap_decision"] = tap_decision
             except Exception as exc:  # noqa: BLE001 — validación explícita WAV
                 raise HTTPException(status_code=422, detail=f"Audio inválido: {exc}") from exc
 
@@ -818,6 +831,7 @@ def create_app(
                             update={
                                 "provided_evidence": sorted(provided_kinds),
                                 "evidence_urls": evidence_urls,
+                                "acoustic_check": acoustic_check,
                                 "control_state": "INCOMPLETE",
                                 "updated_at": now_iso,
                             }
@@ -1070,6 +1084,7 @@ def create_app(
                     acoustic_classification=detected_acoustic,
                     local_comparison=local_comparison,
                     reference_id=reference_id or None,
+                    tap_decision=tap_decision,
                     inspector_note=inspector_text.strip(),
                     created_at=captured_ts,
                     delivery_status=delivery_status,
@@ -1107,6 +1122,7 @@ def create_app(
                 "deferred_reason": deferred_reason,
                 "exception_authorized_by": exception_authorized_by.strip() or inst.exception_authorized_by,
                 "normative_checks": normative_results,
+                "acoustic_check": acoustic_check,
                 "updated_at": now_iso,
             }
         )
@@ -1181,6 +1197,20 @@ def create_app(
             else "LOCAL_ONLY"
         )
 
+        acoustic_exam = [
+            {
+                "instance_id": c.instance_id,
+                "room_code": c.room_code,
+                "room_label": c.room_label,
+                "step_code": c.step_code,
+                "title": c.title,
+                "control_state": c.control_state,
+                **c.acoustic_check,
+            }
+            for c in controls
+            if c.acoustic_check
+        ]
+        tap_by_instance = {item["instance_id"]: item for item in acoustic_exam}
         findings = [
             {
                 "observation_id": o.observation_id,
@@ -1202,6 +1232,7 @@ def create_app(
                 "clause_ref": o.clause_ref if o.contract_match_verified else None,
                 "normative_checks": o.normative_checks,
                 "normative_review": o.normative_review,
+                "tap_check": tap_by_instance.get(o.instance_id or ""),
             }
             for o in observations
         ]
@@ -1246,6 +1277,8 @@ def create_app(
             normative_exam=normative_exam,
             normative_summary=summarize_normative(all_checks) if all_checks else {},
             normative_notice=exam_envelope(checks_version)["notice"] if all_checks else None,
+            acoustic_exam=acoustic_exam,
+            acoustic_notice=TAP_REPORT_NOTICE if acoustic_exam else None,
         )
         request_hash = hashlib.sha256(options.model_dump_json().encode()).hexdigest()
         # Clientes anteriores sin op_id: reutilizar la misma versión si el contenido no cambió.

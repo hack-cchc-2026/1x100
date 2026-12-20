@@ -127,3 +127,36 @@ export async function updateOpState(
     tx.onerror = () => rej(tx.error);
   });
 }
+
+/** Golpe grabado y aún no enviado: se guarda en el equipo para no perderlo al recargar. */
+const tapDraftKey = (instanceId: string) => "tap_draft:" + instanceId;
+
+export async function saveTapDraft<T>(instanceId: string, draft: T): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction("cache", "readwrite");
+  tx.objectStore("cache").put(draft, tapDraftKey(instanceId));
+  await new Promise<void>((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+export async function loadTapDraft<T>(instanceId: string): Promise<T | null> {
+  const db = await openDb();
+  const tx = db.transaction("cache", "readonly");
+  return new Promise((resolve) => {
+    const r = tx.objectStore("cache").get(tapDraftKey(instanceId));
+    r.onsuccess = () => resolve((r.result as T) ?? null);
+    r.onerror = () => resolve(null);
+  });
+}
+
+export async function clearTapDraft(instanceId: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction("cache", "readwrite");
+  tx.objectStore("cache").delete(tapDraftKey(instanceId));
+  await new Promise<void>((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}

@@ -33,7 +33,7 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
-import type { TapCaptureResult } from "../lib/audioTap";
+import { TAP_DISTANCE_HINT, type TapCaptureResult, type TapDecision } from "../lib/audioTap";
 import {
   formatControlState,
   formatEvidenceKind,
@@ -104,6 +104,7 @@ interface InspectorWorkspaceProps {
   onSyncOutbox: () => void;
   onSpeakPrompt: (text: string) => void;
   onRecordTap: (reference: boolean) => void;
+  onTapDecision: (decision: TapDecision) => void;
   referenceReady: boolean;
   onPhotoPick: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemovePhoto: (index: number) => void;
@@ -152,6 +153,7 @@ export function InspectorWorkspace({
   onSyncOutbox,
   onSpeakPrompt,
   onRecordTap,
+  onTapDecision,
   referenceReady,
   onPhotoPick,
   onRemovePhoto,
@@ -945,7 +947,7 @@ export function InspectorWorkspace({
                       <div className="capture-stack">
                         {activeCtrl.required_evidence.includes("AUDIO_TAP") && (
                           <div>
-                            <p className="muted-text">Usa la misma herramienta y superficie. Da entre 3 y 5 golpes firmes y separados en 5 segundos.</p>
+                            <p className="muted-text">{TAP_DISTANCE_HINT} Usa la misma herramienta y superficie. Da entre 3 y 5 golpes firmes y separados en 5 segundos.</p>
                             <button type="button" className="capture-tile" disabled={recording}
                               onClick={() => onRecordTap(true)}>
                               {referenceReady ? "Cambiar cerámica de referencia" : "Primero: golpe de referencia (cerámica que sepas firme)"}
@@ -977,15 +979,44 @@ export function InspectorWorkspace({
                                         : tapCapture.comparison === "SIMILAR"
                                           ? "Suena similar · grabar de nuevo"
                                           : "Golpe guardado · grabar de nuevo"
-                                      : "Grabar golpe (5 seg)"}
+                                      : activeCtrl.provided_evidence.includes("AUDIO_TAP")
+                                        ? "Golpe ya guardado · grabar de nuevo"
+                                        : "Grabar golpe (5 seg)"}
                                 </span>
                                 <span className="capture-tile-sub" aria-live="polite">
                                   {tapCapture
                                     ? tapCapture.message
-                                    : "Mantén el celular cerca y usa la herramienta para golpear."}
+                                    : activeCtrl.provided_evidence.includes("AUDIO_TAP")
+                                      ? [
+                                          activeCtrl.acoustic_check?.comparison_text ?? "Este punto ya tiene su golpe.",
+                                          activeCtrl.acoustic_check?.decision_text ?? "",
+                                          "Graba de nuevo solo si quieres reemplazarlo.",
+                                        ].filter(Boolean).join(" ")
+                                      : "Mantén el celular a un palmo y usa la herramienta para golpear."}
                                 </span>
                               </span>
                             </button>
+                            {tapCapture && tapCapture.comparison !== "NO_REFERENCE" && !recording && (
+                              <div className="tap-decision" role="group" aria-label="¿Estás de acuerdo con lo que sugiere el golpe?">
+                                <p className="muted-text">
+                                  La app solo sugiere. ¿Estás de acuerdo con lo que escuchaste? Tu respuesta va al informe.
+                                </p>
+                                <div className="tap-decision-buttons">
+                                  <button type="button"
+                                    className={`btn btn-compact ${tapCapture.decision === "ACCEPTED" ? "btn-primary" : "btn-ghost"}`}
+                                    aria-pressed={tapCapture.decision === "ACCEPTED"}
+                                    onClick={() => onTapDecision("ACCEPTED")}>
+                                    De acuerdo
+                                  </button>
+                                  <button type="button"
+                                    className={`btn btn-compact ${tapCapture.decision === "REJECTED" ? "btn-primary" : "btn-ghost"}`}
+                                    aria-pressed={tapCapture.decision === "REJECTED"}
+                                    onClick={() => onTapDecision("REJECTED")}>
+                                    No estoy de acuerdo
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )}
 
